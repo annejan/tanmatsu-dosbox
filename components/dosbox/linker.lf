@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: CC0-1.0
+#
+# DOSBox Pure's static data without start values goes to PSRAM, so internal
+# RAM stays free for ESP-IDF, the panel driver and the sound ring. The core
+# has megabytes of it: the TLB slots and the page link lists (paging), the
+# I/O port handler tables (iohandler), the mixer, the keyboard layouts.
+# Needs CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y.
+#
+# ESP-IDF's own extram_bss scheme lives in esp_wifi's linker.lf, which is only
+# part of the build when Wi-Fi is, so this component brings its own.
+#
+# The frontend's files keep their static data in internal RAM: the input
+# state and the audio state are used from other tasks all the time. So do
+# the core's few small, hot objects, read for every emulated instruction or
+# timer tick: the CPU registers and state (cpu: cpu, cpu_regs, Segs, 292
+# bytes), the lazy flags (flags), the decoder state (core_normal), the guest
+# memory block (memory), the FPU (fpu), the PIC event queue (pic, 8 KB) and
+# the timer (timer). Measured in the map file of the first build: together
+# about 9 KB. A name here is the name of a source file without its ending,
+# for that one file.
+
+[scheme:dbp_extram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:dosbox]
+archive: libdosbox.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (dbp_extram_bss)
+        dbp_audio (default)
+        dbp_input (default)
+        dbp_options (default)
+        dbp_tanmatsu (default)
+        dbp_video (default)
+        cpu (default)
+        flags (default)
+        core_normal (default)
+        memory (default)
+        fpu (default)
+        pic (default)
+        timer (default)

@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The Tanmatsu frontend of DOSBox Pure: a small libretro frontend that links
+// the core statically. main/main.c picks what to run and calls
+// dbp_tanmatsu_run(); everything from there on (video, sound, keys, the way
+// out) is in components/dosbox/port/.
+#pragma once
+#include <stdbool.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// Where the games are: one folder or .zip per game in here.
+#define DBP_GAMES_DIR "/sd/dosbox"
+/// DOSBox Pure's save folder (what a game writes goes to <name>.pure.zip here).
+#define DBP_SAVE_DIR DBP_GAMES_DIR "/.saves"
+/// DOSBox Pure's system folder.
+#define DBP_SYSTEM_DIR DBP_GAMES_DIR "/.system"
+/// The log on the SD card, and the one of the run before.
+#define DBP_LOG_PATH DBP_GAMES_DIR "/log.txt"
+#define DBP_LOG_OLD_PATH DBP_GAMES_DIR "/log-old.txt"
+
+/// Run DOSBox Pure on `content`: a full path to a game folder, a .zip or
+/// .dosz, an .exe/.com/.bat, a disc image, or NULL for a DOS prompt with the
+/// start menu. `input_queue` is the BSP input queue (bsp_input_get_queue()).
+/// The BSP, the display (bsp_display_*), the SD card at /sd and the SD log
+/// are set up by the caller; the panel may still show the caller's picker.
+/// Never returns: the power button saves and restarts into the launcher.
+void dbp_tanmatsu_run(const char* content, QueueHandle_t input_queue) __attribute__((noreturn));
+
+#ifdef __cplusplus
+}
+#endif

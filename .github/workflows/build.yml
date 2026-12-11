@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: CC0-1.0
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  reuse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The repository's own files. The submodules (dosbox-pure, port-kit)
+      # keep their own licence files; REUSE.toml names the licences of the
+      # parts of them that are built into the app. `reuse lint` skips
+      # submodules, so it counts the licences that only they use as unused:
+      # those, and only those, are accepted here.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install reuse
+      - name: REUSE lint
+        run: |
+          for l in GPL-2.0-or-later MIT BSD-2-Clause Unlicense; do
+            test -f "LICENSES/$l.txt" || { echo "LICENSES/$l.txt is missing"; exit 1; }
+          done
+          report=$(reuse lint --json || true)
+          printf '%s' "$report" | python3 -c '
+          import json, sys
+          SUBMODULE_ONLY = {"GPL-2.0-or-later", "MIT", "BSD-2-Clause", "Unlicense"}
+          report = json.load(sys.stdin)
+          problems = {k: v for k, v in report["non_compliant"].items() if v}
+          unused = set(problems.pop("unused_licenses", []))
+          if unused - SUBMODULE_ONLY:
+              problems["unused_licenses"] = sorted(unused - SUBMODULE_ONLY)
+          if problems:
+              print(json.dumps(problems, indent=2))
+              sys.exit(1)
+          print("REUSE: compliant (some licences are used by submodule files only)")
+          '
+
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          # The release build: no log or other debugging aids.
+          make build DEVICE=tanmatsu RELEASE=1 IDF_PATH="$IDF_PATH" IDF_SOURCE="$IDF_PATH/export.sh"
+          cp build/tanmatsu-release/application.bin dosbox-tanmatsu.bin
+          # The launcher maps at most 50 AppFS pages of an app.
+          size=$(stat -c %s dosbox-tanmatsu.bin)
+          echo "application.bin: $size bytes, limit 3276800"
+          test "$size" -le 3276800
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dosbox-tanmatsu
+          path: dosbox-tanmatsu.bin
+
+  # A tag like v0.1.0 makes a GitHub release with the binary attached.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [reuse, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Attach the binary to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dosbox-*.bin

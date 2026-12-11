@@ -1,0 +1,28 @@
+{
+  "name": "DOSBox",
+  "description": "DOS PC emulator - DOSBox Pure. Bring your own DOS games - put each game in its own folder or .zip in /dosbox on the SD card, then pick it from the list.",
+  "repository_url": "https://github.com/annejan/tanmatsu-dosbox",
+  "categories": [
+    "games"
+  ],
+  "version": "0.1.0",
+  "icon": {
+    "16x16": "icon16.png",
+    "32x32": "icon32.png",
+    "64x64": "icon64.png"
+  },
+  "author": "The DOSBox Team (DOSBox), Bernhard Schelling (DOSBox Pure) - Tanmatsu port by Anne Jan Brouwer",
+  "license_type": "GPL-2.0-or-later AND GPL-3.0-or-later",
+  "license_file": "LICENSE",
+  "application": [
+    {
+      "targets": [
+        "tanmatsu"
+      ],
+      "revision": 1,
+      "bsp_version": 2,
+      "type": "appfs",
+      "executable": "dosbox.bin"
+    }
+  ]
+}

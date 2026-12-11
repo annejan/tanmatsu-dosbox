@@ -1,0 +1,7 @@
+[submodule "components/dosbox/dosbox-pure"]
+	path = components/dosbox/dosbox-pure
+	url = https://github.com/libretro/dosbox-pure
+	shallow = true
+[submodule "port-kit"]
+	path = port-kit
+	url = https://github.com/annejan/tanmatsu-port-kit

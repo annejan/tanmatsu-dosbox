@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: CC0-1.0
+#
+# Host test of the patched DOSBox Pure tree (the harness is harness.cpp).
+# Builds the core four times on a PC, each linked with harness.cpp:
+#   upstream  - the submodule as it is (full TLB of 1M entries, all files)
+#   tlb65536  - the patched tree, 64K TLB slots (what the badge uses)
+#   tlb256    - the patched tree, 256 slots, so pages push each other out
+#   tlb64     - the patched tree, 64 slots (the smallest), even more so
+# and runs the games in run_tests.sh with each: the frame hashes must match.
+# The patched builds use the badge's source list: without midi.cpp,
+# nukedsc55.cpp and voodoo.cpp, with the stubs from components/dosbox/patch/.
+#
+#   make -j16                 build all four
+#   make test KEEN4=... WOLF3D=... DOOM=... QUAKE=...   build and compare
+#
+# Nothing is written to the source tree: all output goes to $(OUT).
+
+UPSTREAM ?= $(abspath ../components/dosbox/dosbox-pure)
+PATCH    ?= $(abspath ../components/dosbox/patch/dbp_patch.cmake)
+OUT      ?= $(or $(TMPDIR),/tmp)/dbp-hosttest
+CMAKE    ?= cmake
+
+BUILDS := upstream tlb65536 tlb256 tlb64
+
+PATCHDIR := $(dir $(PATCH))
+BADGE := EXCLUDE="src/gui/midi.cpp src/hardware/nukedsc55.cpp src/hardware/voodoo.cpp" \
+	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp"
+
+.PHONY: all tree $(BUILDS) test clean
+
+all: $(BUILDS)
+
+# dbp_patch.cmake does nothing when the tree is up to date.
+tree:
+	$(CMAKE) -DSRC=$(UPSTREAM) -DDST=$(OUT)/tree -P $(PATCH)
+
+upstream:
+	$(MAKE) -f core.mk TREE=$(UPSTREAM) BUILD=$(OUT)/upstream DEFS=
+
+tlb65536 tlb256 tlb64: tlb%: tree
+	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS=-DDBP_TLB_SLOTS=$* $(BADGE)
+
+test: all
+	OUT=$(OUT) ./run_tests.sh
+
+clean:
+	rm -rf $(OUT)
