@@ -23,6 +23,8 @@ extern "C" {
 /// The log on the SD card, and the one of the run before.
 #define DBP_LOG_PATH DBP_GAMES_DIR "/log.txt"
 #define DBP_LOG_OLD_PATH DBP_GAMES_DIR "/log-old.txt"
+/// The longest content path dbp_tanmatsu_run() takes, with its 0 byte.
+#define DBP_PATH_MAX 256
 
 /// Run DOSBox Pure on `content`: a full path to a game folder, a .zip or
 /// .dosz, an .exe/.com/.bat, a disc image, or NULL for a DOS prompt with the

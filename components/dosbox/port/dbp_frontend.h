@@ -33,6 +33,9 @@ void dbp_options_log(void);
 
 /// Start converting the core's rate to `codec_rate` (the measured one).
 void dbp_audio_init(uint32_t core_rate, uint32_t codec_rate);
+/// false: the sound did not start. Batches are then dropped and paced by the
+/// clock, because nothing would drain the ring.
+void dbp_audio_set_sound(bool ok);
 
 /// libretro audio_sample_batch: convert and write to the ring (may wait).
 size_t dbp_audio_batch(const int16_t* data, size_t frames);

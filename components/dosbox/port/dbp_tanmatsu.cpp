@@ -14,10 +14,12 @@
 #include <atomic>
 #include <errno.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "bsp/device.h"
 #include "dbp_frontend.h"
@@ -54,18 +56,23 @@ static const char TAG[] = "dbp";
 // (drive_zip.cpp:1243-1245: a tinfl_decompressor and a 16 KB buffer).
 #define FRONTEND_STACK (64 * 1024)
 
-// How long the core may take to stop and write its save zip at the end.
-#define UNLOAD_TIMEOUT_MS 3000
+// How long the core may take to stop its thread at the end, and then to
+// write its save zip. The zip is rewritten in place ("rb+", the central
+// directory last: drive_union.cpp:361,546-551), so a restart in the middle
+// of it loses every change the game saved: once the thread has stopped, wait
+// long. A few MB to the card can take seconds.
+#define UNLOAD_STOP_MS 5000
+#define UNLOAD_SAVE_MS 120000
 
 // How long the frontend may take to notice the power button before the
 // input task leaves without it (the emulation hangs).
-#define LEAVE_WATCHDOG_US (6 * 1000 * 1000)
+#define LEAVE_WATCHDOG_US (15 * 1000 * 1000)
 
 // The core's CPU speed, for the heartbeat (include/cpu.h:59; Bit32s is
 // int32_t, include/config.h:246).
 extern int32_t CPU_CycleMax;
 
-static char          content_path[256];
+static char          content_path[DBP_PATH_MAX];
 static const char*   content     = NULL;
 static TaskHandle_t  front_task  = NULL;
 static bool          core_loaded = false;  // retro_load_game succeeded and its thread runs
@@ -125,6 +132,24 @@ void dbp_leave_watchdog(void) {
     }
 }
 
+// Set by __wrap_pthread_create when a thread did not start. The core ignores
+// that (dbp_threads.h:26) and the next retro_run would wait for ever for a
+// frame from the missing emulation thread; this happens again at each
+// restart from the core's menu, in retro_run.
+static std::atomic<bool> thread_failed{false};
+
+extern "C" int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg);
+extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg) {
+    const int res = __real_pthread_create(thread, attr, start, arg);
+    if (res != 0) {
+        thread_failed = true;
+        ESP_LOGE(TAG, "pthread_create failed (%d): internal %u free, PSRAM %u free", res,
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    }
+    return res;
+}
+
 static SemaphoreHandle_t unload_done = NULL;
 
 static void unload_task(void* arg) {
@@ -136,19 +161,44 @@ static void unload_task(void* arg) {
 
 // retro_unload_game() stops the emulation thread and writes the save zip
 // (<save dir>/<name>.pure.zip). It waits for the thread without a limit, so it
-// runs on a task of its own and we wait at most `ms`. Its stack is in PSRAM:
-// deleting DOSBox runs the drives' destructors, deep and with large frames.
-static bool unload_with_timeout(uint32_t ms) {
+// runs on a task of its own. We wait UNLOAD_STOP_MS for the thread to go,
+// then UNLOAD_SAVE_MS for the save. Its stack is in PSRAM: deleting DOSBox
+// runs the drives' destructors, deep and with large frames.
+static bool unload_with_timeout(void) {
     unload_done = xSemaphoreCreateBinary();
     if (unload_done != NULL &&
         xTaskCreatePinnedToCoreWithCaps(unload_task, "dbp-unload", 64 * 1024, NULL, 5, NULL, 1,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
-        return xSemaphoreTake(unload_done, pdMS_TO_TICKS(ms)) == pdTRUE;
+        const int64_t start = esp_timer_get_time();
+        while (xSemaphoreTake(unload_done, pdMS_TO_TICKS(100)) != pdTRUE) {
+            const int64_t waited_ms = (esp_timer_get_time() - start) / 1000;
+            // The thread is gone once the task list no longer has it (it can
+            // linger in the list until the idle task frees it: then this
+            // waits the long limit, which is the safe side).
+            const bool thread_gone = xTaskGetHandle(DBP_EMU_THREAD_NAME) == NULL;
+            if (waited_ms > (thread_gone ? UNLOAD_SAVE_MS : UNLOAD_STOP_MS)) {
+                if (!thread_gone) {
+                    return false;
+                }
+                ESP_LOGW(TAG, "Leaving: the save took over %d s", UNLOAD_SAVE_MS / 1000);
+                return false;
+            }
+        }
+        return true;
     }
     ESP_LOGW(TAG, "No task to unload on: unloading here, without a time limit");
     tpk_sdlog_flush();
     retro_unload_game();
     return true;
+}
+
+// main.c points stdout and stderr (DOSBox's own messages) at stdout.txt on
+// the card. FAT writes a file's size only at fsync or close: without this the
+// file reads as empty after every run (port-game symptoms.md). Not from the
+// input task's way out: the emulation thread may hold the card's lock.
+static void sync_stdout(void) {
+    fflush(stdout);
+    fsync(fileno(stdout));
 }
 
 // Each step logs and flushes, so that a hang shows where it was (the SNES
@@ -177,11 +227,12 @@ static void log_step(const char* step, bool flush) {
     bool stopped = true;
     if (core_loaded) {
         log_step("stopping DOS and writing the save", true);
-        stopped = unload_with_timeout(UNLOAD_TIMEOUT_MS);
+        stopped = unload_with_timeout();
         if (stopped) {
             // Only frees the core's picture buffers, and only safe once its
             // thread is gone.
             retro_deinit();
+            sync_stdout();
             log_step("DOS stopped and saved", true);
         } else {
             log_step("DOS did not stop in time, going on without it", false);
@@ -326,6 +377,8 @@ static void set_emulation_thread_config(void) {
     }
 }
 
+static bool sound_ok = false;
+
 static bool load_core(void) {
     struct retro_system_info sys;
     retro_get_system_info(&sys);
@@ -356,7 +409,7 @@ static bool load_core(void) {
     if (!ok) {
         return false;
     }
-    if (emu == NULL) {
+    if (emu == NULL || thread_failed.load()) {
         // retro_get_system_av_info would wait for it for ever.
         ESP_LOGE(TAG, "The emulation thread did not start (no PSRAM for its 2 MB stack?)");
         return false;
@@ -390,11 +443,13 @@ static void frontend_task(void* arg) {
     (void)arg;
 
     // The sound first: measuring the codec's real rate takes 1.2 s.
-    if (tpk_audio_ring_start() == ESP_OK) {
+    sound_ok = tpk_audio_ring_start() == ESP_OK;
+    if (sound_ok) {
         codec_rate = tpk_audio_ring_measure_rate();
     } else {
-        ESP_LOGE(TAG, "The sound did not start");
+        ESP_LOGE(TAG, "The sound did not start: running without it, paced by the clock");
     }
+    dbp_audio_set_sound(sound_ok);
     dbp_audio_init(32000, codec_rate);
     if (!dbp_video_init()) {
         ESP_LOGE(TAG, "No display: running without a picture");
@@ -438,8 +493,19 @@ static void frontend_task(void* arg) {
             }
         }
 
+        if (thread_failed.load()) {
+            // A restart from the core's menu could not start its thread: the
+            // next retro_run would wait for ever. The core cannot be unloaded
+            // either (that waits for the thread too).
+            ESP_LOGE(TAG, "The emulation thread did not start after a restart: leaving");
+            core_loaded  = false;
+            int expected = 0;
+            leave_state.compare_exchange_strong(expected, 2);
+            leave();
+        }
         const uint32_t draw_at = CONFIG_TPK_AUDIO_RING_LOW + (uint32_t)(drawn_avg * codec_rate / 1e6);
-        dbp_video_want_draw(tpk_audio_ring_level() >= draw_at || skipped >= max_skip);
+        // Without sound the ring stays empty: it cannot say when to skip.
+        dbp_video_want_draw(!sound_ok || tpk_audio_ring_level() >= draw_at || skipped >= max_skip);
 
         const uint64_t wait0 = dbp_audio_wait_us();
         const int64_t  t0    = esp_timer_get_time();
@@ -501,6 +567,7 @@ static void frontend_task(void* arg) {
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL),
                 (unsigned)shown.presented, (unsigned)shown.replaced, (unsigned)shown.signal_timeouts);
             tpk_sdlog_sync();
+            sync_stdout();
             log_start     = now;
             log_run       = frames_run;
             log_run_us    = 0;

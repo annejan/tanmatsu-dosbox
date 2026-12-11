@@ -259,7 +259,7 @@ static bool has_ending(const char* name, const char* ending) {
 // playlists of images.
 static bool is_content_file(const char* name) {
     static const char* const endings[] = {".zip", ".dosz", ".exe", ".com", ".bat", ".iso", ".cue",
-                                          ".img", ".ima",  ".vhd", ".chd", ".m3u", NULL};
+                                          ".img", ".ima",  ".vhd", ".m3u", NULL};  // no .chd: compiled out (patch/dbp_patch.cmake, no-chd)
     for (const char* const* e = endings; *e != NULL; e++) {
         if (has_ending(name, *e)) {
             return true;
@@ -286,7 +286,9 @@ static int find_games(entry_t* entries) {
     while ((entry = readdir(dir)) != NULL && count < MAX_ENTRIES) {
         // Hidden names are DOSBox's own folders (.saves, .system) and the
         // "._" files a Mac leaves behind.
-        if (entry->d_name[0] == '.' || strlen(entry->d_name) >= NAME_MAX_LEN) {
+        // Longer paths than dbp_tanmatsu_run() takes are not offered.
+        if (entry->d_name[0] == '.' || strlen(entry->d_name) >= NAME_MAX_LEN ||
+            sizeof(DBP_GAMES_DIR) + strlen(entry->d_name) >= DBP_PATH_MAX) {
             continue;
         }
         bool folder = entry->d_type == DT_DIR;

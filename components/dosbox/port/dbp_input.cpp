@@ -36,6 +36,11 @@ static const char TAG[] = "dbp_input";
 #define SC_LOGO    0xE05Bu
 #define SC_VOL_UP  0xE030u
 #define SC_VOL_DN  0xE02Eu
+// Set by the drain task on a press while the BSP says Fn is down. The BSP
+// sends the Fn scancode last in each report of the coprocessor
+// (badge_bsp_input.c:344-346), so in a chord that lands in one report the
+// other key comes before Fn: its own order would map Fn+Esc as Esc.
+#define SC_FNFLAG  0x10000u
 
 // What a key can become besides a RETROK code
 #define MADE_L3 0xFFFFu
@@ -51,7 +56,9 @@ static uint8_t  held[RETROK_LAST];  // physical keys down per RETROK code
 static uint16_t made[256];          // per physical key (escaped ones at 0x80+): what it became
 static bool     fn_key  = false;
 static bool     fn_logo = false;
-static bool     l3_held = false;
+static bool     l3_held   = false;  // Fn+Esc is down
+static bool     l3_tap    = false;  // Fn+Esc went down since the last poll
+static bool     l3_report = false;  // what the core reads this frame
 
 // ---- scancode to RETROK ----
 
@@ -216,7 +223,11 @@ static uint16_t modifiers(void) {
 
 static void key_down(uint16_t key) {
     if (key == MADE_L3) {
+        // A tap whose press and release come in one poll still shows as down
+        // for one frame: the core only reads L3 as a level
+        // (dosbox_pure_libretro.cpp:3523-3527).
         l3_held = true;
+        l3_tap  = true;
         return;
     }
     if (key >= RETROK_LAST) {
@@ -253,11 +264,15 @@ static void release_all(void) {
     }
     memset(held, 0, sizeof(held));
     fn_key  = false;
-    fn_logo = false;
-    l3_held = false;
+    fn_logo   = false;
+    l3_held   = false;
+    l3_tap    = false;
+    l3_report = false;
 }
 
 static void handle_scancode(uint32_t scancode) {
+    const bool     fn_flag = (scancode & SC_FNFLAG) != 0;
+    scancode &= ~SC_FNFLAG;
     const bool     release = (scancode & SC_RELEASE) != 0;
     const uint32_t code    = scancode & ~SC_RELEASE;
     if (code == SC_FN) {
@@ -285,9 +300,13 @@ static void handle_scancode(uint32_t scancode) {
         return;
     }
     if (made[slot] != 0) {
-        return;  // already down: a repeat
+        // Down twice: its release was lost (a full queue). Lift it first, or
+        // the key stays down and this press is swallowed.
+        const uint16_t old = made[slot];
+        made[slot]         = 0;
+        key_up(old);
     }
-    uint16_t key = (fn_key || fn_logo) ? map_fn(code) : 0;
+    uint16_t key = (fn_key || fn_logo || fn_flag) ? map_fn(code) : 0;
     if (key == 0) {
         key = map_plain(code);
     }
@@ -306,23 +325,30 @@ static void handle_event(const bsp_input_event_t* event);
 
 void dbp_input_poll(void) {
     if (direct) {
+        l3_tap = false;
         bsp_input_event_t event;
         while (xQueueReceive(bsp_queue, &event, 0) == pdTRUE) {
             handle_event(&event);
         }
+        l3_report = l3_held || l3_tap;
         return;
     }
     if (game_queue == NULL) {
         return;
     }
-    if (lost.exchange(false)) {
-        ESP_LOGW(TAG, "Key events lost: all keys lifted");
-        release_all();
-    }
-    uint32_t scancode;
+    l3_tap = false;
+    const bool was_lost = lost.exchange(false);
+    uint32_t   scancode;
     while (xQueueReceive(game_queue, &scancode, 0) == pdTRUE) {
         handle_scancode(scancode);
     }
+    if (was_lost) {
+        // After the queued events: they could press a key whose release is
+        // among the lost ones.
+        ESP_LOGW(TAG, "Key events lost: all keys lifted");
+        release_all();
+    }
+    l3_report = l3_held || l3_tap;
 }
 
 int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
@@ -334,9 +360,9 @@ int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned
         case RETRO_DEVICE_KEYBOARD: return (id < RETROK_LAST && held[id] != 0) ? 1 : 0;
         case RETRO_DEVICE_JOYPAD:
             if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
-                return l3_held ? (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_L3) : 0;
+                return l3_report ? (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_L3) : 0;
             }
-            return (id == RETRO_DEVICE_ID_JOYPAD_L3 && l3_held) ? 1 : 0;
+            return (id == RETRO_DEVICE_ID_JOYPAD_L3 && l3_report) ? 1 : 0;
         default: return 0;  // no mouse, analog or pointer yet
     }
 }
@@ -356,7 +382,7 @@ static void volume_step(int delta) {
 static void handle_event(const bsp_input_event_t* event) {
     switch (event->type) {
         case INPUT_EVENT_TYPE_SCANCODE: {
-            const uint32_t scancode = (uint32_t)event->args_scancode.scancode;
+            uint32_t       scancode = (uint32_t)event->args_scancode.scancode;
             const uint32_t code     = scancode & ~SC_RELEASE;
             const bool     pressed  = (scancode & SC_RELEASE) == 0;
             if (code == SC_VOL_UP || code == SC_VOL_DN) {
@@ -364,6 +390,11 @@ static void handle_event(const bsp_input_event_t* event) {
                     volume_step(code == SC_VOL_UP ? 10 : -10);
                 }
                 return;
+            }
+            bool fn_down = false;
+            if (pressed && code != SC_FN && bsp_input_read_scancode(BSP_INPUT_SCANCODE_FN, &fn_down) == ESP_OK &&
+                fn_down) {
+                scancode |= SC_FNFLAG;
             }
             if (direct) {
                 handle_scancode(scancode);  // on the frontend task already

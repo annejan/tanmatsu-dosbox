@@ -125,3 +125,8 @@ set_property(SOURCE ${port_srcs} APPEND PROPERTY COMPILE_OPTIONS -O2)
 # mutex in internal RAM (tanmatsu-xcom, build 1). The atomic policy uses the
 # RISC-V atomics. Every C++ file of the component uses it, so they agree.
 target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-D_GLIBCXX_HAVE_ATOMIC_LOCK_POLICY>)
+
+# The core ignores a failed pthread_create (dbp_threads.h:26) and would then
+# wait for ever for a frame of the missing emulation thread: the frontend
+# wraps it to notice (port/dbp_tanmatsu.cpp, __wrap_pthread_create).
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=pthread_create")

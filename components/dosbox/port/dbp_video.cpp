@@ -102,7 +102,8 @@ static uint16_t* pick_picture(void) {
 }
 
 // Tell tpk_display about a new size. The pixel shape comes from the core's
-// size, as on a 4:3 monitor: (w/h)*0.75, at least 1 (320x200: 1.2). It is
+// size, as on a 4:3 monitor: (w/h)*0.75 (320x200: 1.2; 40-column text,
+// 360x400: 0.675, pixels wider than tall; at least 0.5 against odd sizes). It is
 // also kept low enough that the picture fits the panel's height at a scale
 // of 1, or the PPA would be asked to draw past the panel (720x400: 1.35
 // would give 540 lines; 1.2 gives 475).
@@ -112,8 +113,8 @@ static void set_size(unsigned out_w, unsigned out_h, unsigned w, unsigned h) {
     if (aspect > (float)PANEL_H / (float)out_h) {
         aspect = (float)PANEL_H / (float)out_h;
     }
-    if (aspect < 1.0f) {
-        aspect = 1.0f;
+    if (aspect < 0.5f) {
+        aspect = 0.5f;
     }
     tpk_display_set_pixel_aspect(aspect);
     size_bad = tpk_display_set_picture_size(out_w, out_h) != ESP_OK;
