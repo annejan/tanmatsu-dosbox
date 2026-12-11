@@ -509,6 +509,45 @@ void app_main(void) {
         }
     }
 
+#ifndef DOSBOX_RELEASE
+    // A run without a human: /sd/dosbox/autorun.txt holds the content (under
+    // /sd/dosbox, may end in #PROGRAM.EXE inside a zip; "-" for the DOS
+    // prompt) and, on the next line, the seconds before leaving by itself.
+    // It is renamed first, so a crash does not start it again.
+    {
+        FILE* f = fopen(DBP_GAMES_DIR "/autorun.txt", "r");
+        if (f != NULL) {
+            static char auto_path[DBP_PATH_MAX];
+            char        name[NAME_MAX_LEN] = "";
+            unsigned    seconds            = 0;
+            if (fgets(name, sizeof(name), f) != NULL) {
+                name[strcspn(name, "\r\n")] = '\0';
+                if (fscanf(f, "%u", &seconds) != 1) {
+                    seconds = 0;
+                }
+            }
+            fclose(f);
+            remove(DBP_GAMES_DIR "/autorun-done.txt");
+            rename(DBP_GAMES_DIR "/autorun.txt", DBP_GAMES_DIR "/autorun-done.txt");
+            if (name[0] != '\0') {
+                free(entries);
+                const char* auto_content = NULL;
+                if (strcmp(name, "-") != 0) {
+                    snprintf(auto_path, sizeof(auto_path), DBP_GAMES_DIR "/%s", name);
+                    auto_content = auto_path;
+                }
+                ESP_LOGI(TAG, "Autorun: %s, leaving after %u s", auto_content ? auto_content : "the DOS prompt",
+                         seconds);
+                screen_free();
+                tpk_sdlog_flush();
+                dbp_tanmatsu_auto_leave(seconds);
+                xQueueReset(queue);
+                dbp_tanmatsu_run(auto_content, queue);
+            }
+        }
+    }
+#endif
+
     const int choice = choose(queue, entries, count, selected);
     if (choice < 0) {
         leave();

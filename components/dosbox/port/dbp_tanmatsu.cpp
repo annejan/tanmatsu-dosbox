@@ -99,6 +99,12 @@ void dbp_request_leave(void) {
     }
 }
 
+static uint32_t auto_leave_s = 0;
+
+void dbp_tanmatsu_auto_leave(uint32_t seconds) {
+    auto_leave_s = seconds;
+}
+
 [[noreturn]] static void restart_to_launcher(void) {
     bsp_device_restart_to_launcher();
     for (;;) {
@@ -519,6 +525,12 @@ static void frontend_task(void* arg) {
         retro_run();
         const int64_t  took  = esp_timer_get_time() - t0 - (int64_t)(dbp_audio_wait_us() - wait0);
         frames_run++;
+#ifndef DOSBOX_RELEASE
+        if (auto_leave_s != 0 && frames_run == (uint32_t)(auto_leave_s * core_fps)) {
+            ESP_LOGI(TAG, "Auto leave after %u s", (unsigned)auto_leave_s);
+            dbp_request_leave();
+        }
+#endif
 
         const bool drawn = dbp_video_drew_last();
         skipped          = drawn ? 0 : skipped + 1;

@@ -26,6 +26,11 @@ extern "C" {
 /// The longest content path dbp_tanmatsu_run() takes, with its 0 byte.
 #define DBP_PATH_MAX 256
 
+/// Debug builds: leave by itself, as with the power button, this many
+/// seconds after DOS starts (0: never). For runs without a human
+/// (/sd/dosbox/autorun.txt, main.c). Call before dbp_tanmatsu_run().
+void dbp_tanmatsu_auto_leave(uint32_t seconds);
+
 /// Run DOSBox Pure on `content`: a full path to a game folder, a .zip or
 /// .dosz, an .exe/.com/.bat, a disc image, or NULL for a DOS prompt with the
 /// start menu. `input_queue` is the BSP input queue (bsp_input_get_queue()).
