@@ -48,7 +48,7 @@ static const char TAG[] = "dbp";
 // profiler would then read a task that is gone. Turn on for a measuring
 // build that does not restart.
 #ifndef DBP_PROFILE
-#define DBP_PROFILE 0
+#define DBP_PROFILE 1
 #endif
 
 // The frontend's stack. DOSBox Pure mounts drives, mixes, runs its menu and
@@ -79,6 +79,7 @@ static bool          core_loaded = false;  // retro_load_game succeeded and its 
 static double        core_fps    = 70.0;   // DOS frames a second (SET_SYSTEM_AV_INFO)
 static uint32_t      codec_rate  = 32000;
 static uint32_t      frames_run  = 0;
+static TaskHandle_t  emu_task    = NULL;   // the core's emulation thread
 
 // ---- leaving ----
 
@@ -436,6 +437,7 @@ static bool load_core(void) {
 #if DBP_PROFILE && !defined(DOSBOX_RELEASE)
     tpk_profiler_start(emu, 0);
 #endif
+    emu_task = emu;
     return true;
 }
 
@@ -478,6 +480,11 @@ static void frontend_task(void* arg) {
     uint32_t          log_run       = 0;
     uint64_t          log_run_us    = 0;  // retro_run time, without the ring wait
     uint64_t          log_wait_us   = dbp_audio_wait_us();
+    // Run time in us (FREERTOS_GENERATE_RUN_TIME_STATS): what the emulation
+    // thread used, and what was left idle on each core.
+    uint32_t          log_emu_rt    = 0;
+    uint32_t          log_idle0_rt  = ulTaskGetIdleRunTimeCounterForCore(0);
+    uint32_t          log_idle1_rt  = ulTaskGetIdleRunTimeCounterForCore(1);
     uint32_t          log_underruns = 0;
     uint32_t          log_consumed  = 0;
     dbp_video_stats_t log_video;
@@ -553,19 +560,33 @@ static void frontend_task(void* arg) {
             tpk_display_get_stats(&shown);
             const uint64_t wait   = dbp_audio_wait_us();
             const uint32_t drawn_n = video.drawn - log_video.drawn;
+            TaskStatus_t   emu_status = {};
+            if (emu_task != NULL) {
+                vTaskGetInfo(emu_task, &emu_status, pdFALSE, eRunning);
+            }
+            const uint32_t idle0 = ulTaskGetIdleRunTimeCounterForCore(0);
+            const uint32_t idle1 = ulTaskGetIdleRunTimeCounterForCore(1);
+            const double   wall  = (double)(now - log_start);
+            // The SD log cuts lines at 255 characters: two lines.
             tpk_sdlog_printf(
-                "dbp: %.1f run/s, %.1f drawn/s (at least 1 in %u), DOS %ux%u at %.2f Hz; per run %.2f ms "
-                "(draw %.2f ms), ring wait %.2f ms; ring %u, %u underruns, codec %u Hz measured, %.0f Hz "
-                "taken; cycles %d; internal %u free, PSRAM %u free, stack %u left; display %u shown, %u "
-                "replaced, %u signal timeouts\n",
+                "dbp: %.1f run/s, %.1f drawn/s (1 in %u), DOS %ux%u at %.2f Hz; per run %.2f ms (draw %.2f "
+                "ms), ring wait %.2f ms; ring %u, %u underruns, %.0f Hz taken of %u\n",
                 runs / secs, drawn_n / secs, (unsigned)(max_skip + 1), video.width, video.height, core_fps,
                 runs ? log_run_us / 1000.0 / runs : 0.0,
                 drawn_n ? (video.draw_us - log_video.draw_us) / 1000.0 / drawn_n : 0.0,
                 runs ? (wait - log_wait_us) / 1000.0 / runs : 0.0, (unsigned)tpk_audio_ring_level(),
-                (unsigned)(underruns - log_underruns), (unsigned)codec_rate, (consumed - log_consumed) / secs,
-                (int)CPU_CycleMax, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)(underruns - log_underruns), (consumed - log_consumed) / secs, (unsigned)codec_rate);
+            tpk_sdlog_printf(
+                "dbp: cycles %d; emulation thread %.0f%%, idle core 0 %.0f%%, core 1 %.0f%%; internal %u, PSRAM "
+                "%u free, stack %u; display %u shown, %u replaced, %u timeouts\n",
+                (int)CPU_CycleMax, (uint32_t)(emu_status.ulRunTimeCounter - log_emu_rt) * 100.0 / wall,
+                (uint32_t)(idle0 - log_idle0_rt) * 100.0 / wall, (uint32_t)(idle1 - log_idle1_rt) * 100.0 / wall,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL),
                 (unsigned)shown.presented, (unsigned)shown.replaced, (unsigned)shown.signal_timeouts);
+            log_emu_rt   = (uint32_t)emu_status.ulRunTimeCounter;
+            log_idle0_rt = idle0;
+            log_idle1_rt = idle1;
             tpk_sdlog_sync();
             sync_stdout();
             log_start     = now;
