@@ -8,7 +8,7 @@ DEVICE ?= tanmatsu
 # Application metadata (see metadata/metadata.json)
 APP_SLUG ?= com.annejan.dosbox
 APP_TITLE ?= DOSBox
-APP_REVISION ?= 1
+APP_REVISION ?= 2
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
 # Build parameters
