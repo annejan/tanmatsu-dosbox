@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "usb/usb_host.h"
 
 static char const TAG[] = "usb-mouse";
 
@@ -48,7 +49,17 @@ static void usb_mouse_task(void* arg) {
     started = true;
     // A device that is in at the start connects now: its CONNECTED and
     // VID:PID lines are INFO. After that, INFO is a line for every report.
-    vTaskDelay(pdMS_TO_TICKS(20000));
+    // What the USB host itself sees, every 2 s: devices it has enumerated,
+    // whether badge_hid has opened one or not.
+    for (int i = 0; i < 10; i++) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        usb_host_lib_info_t info = {0};
+        uint8_t             addr[8];
+        int                 count = 0;
+        usb_host_lib_info(&info);
+        usb_host_device_addr_list_fill(sizeof(addr), addr, &count);
+        ESP_LOGI(TAG, "USB host: %d devices, %d clients, %d addresses", info.num_devices, info.num_clients, count);
+    }
     esp_log_level_set("BADGE_HID_HOST", ESP_LOG_WARN);
     vTaskDelete(NULL);
 }

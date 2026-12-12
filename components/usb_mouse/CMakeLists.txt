@@ -12,4 +12,5 @@ idf_component_register(
 		badge-bsp
 		tpk_badge_hid
 		log
+		usb
 )
