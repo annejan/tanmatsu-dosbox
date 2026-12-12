@@ -9,17 +9,16 @@ version = 1
 # licence the parts in the app binary have. DOSBox Pure is GPL-2.0-or-later:
 # the app uses it under the GPL version 3, as its licence allows. The port
 # kit has its own REUSE.toml; its components in the app are
-# GPL-3.0-or-later, MIT, BSD-2-Clause and (Unlicense OR CC0-1.0).
+# GPL-3.0-or-later, MIT and BSD-2-Clause.
 #
-# LICENSES/ has the texts of all of them, so `reuse lint` reports
-# GPL-2.0-or-later, MIT, BSD-2-Clause and Unlicense as unused: only
-# submodule files use them. The CI's reuse job accepts exactly those.
+# Some licences in LICENSES/ are used by submodule files only. The CI runs
+# `reuse --include-submodules lint`, which checks the submodules too.
 #
 # When more than one entry matches a file, the last one counts. So the
 # entries go from the whole to the part.
 
-# The build glue, configuration and notes. The scaffold comes from Nicolai
-# Electronics' tanmatsu-template (CC0-1.0), by way of tanmatsu-snes.
+# The build configuration. The scaffold comes from Nicolai Electronics'
+# tanmatsu-template (CC0-1.0), by way of tanmatsu-snes.
 [[annotations]]
 path = [
     "sdkconfigs/**",
@@ -27,16 +26,30 @@ path = [
     "esp_idf_project_configuration.json",
     "dependencies.lock",
     "main/idf_component.yml",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "CC0-1.0"
+
+# The repository's own documents and settings.
+[[annotations]]
+path = [
     "README.md",
-    "NOTES.md",
     "REUSE.toml",
     ".gitmodules",
     ".gitignore",
     ".github/**",
 ]
 precedence = "closest"
-SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "CC0-1.0"
+
+# The licence summary, followed by the GPL text.
+[[annotations]]
+path = ["LICENSE", "metadata/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2007 Free Software Foundation, Inc.", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # The app's metadata and icons (original art, drawn by tools/mkicon.py).
 [[annotations]]
@@ -56,9 +69,50 @@ precedence = "closest"
 SPDX-FileCopyrightText = ["2020-2026 Bernhard Schelling", "2002-2021 The DOSBox Team"]
 SPDX-License-Identifier = "GPL-2.0-or-later"
 
+# Parts of DOSBox Pure that have other licences, from their file headers.
+# src/dos/drive_zip.cpp also holds public-domain code (miniz 1.15, Small
+# Deflate, ozunshrink, Mark Adler's inflate): see its comments.
+[[annotations]]
+path = "components/dosbox/dosbox-pure/src/hardware/nukedopl3.*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2013-2020 Nuke.YKT", "2026 Tony Gies"]
+SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+[[annotations]]
+path = "components/dosbox/dosbox-pure/src/hardware/mame/sn76496.*"
+precedence = "override"
+SPDX-FileCopyrightText = "Nicola Salmoria"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "components/dosbox/dosbox-pure/src/hardware/mame/saa1099.*"
+precedence = "override"
+SPDX-FileCopyrightText = "Juergen Buchmueller, Manuel Abadia"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "components/dosbox/dosbox-pure/libretro-common/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2010-2020 The RetroArch team"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "components/dosbox/dosbox-pure/src/dos/stb_vorbis.inl"
+precedence = "override"
+SPDX-FileCopyrightText = "2017 Sean Barrett"
+SPDX-License-Identifier = "MIT OR Unlicense"
+
+# The key mapping data in keyb2joypad.cpp is "used with permission" (its
+# header); the file is under DOSBox Pure's licence.
+[[annotations]]
+path = "components/dosbox/dosbox-pure/keyb2joypad.*"
+precedence = "override"
+SPDX-FileCopyrightText = ["Jemy Murphy and bigjim", "2020-2026 Bernhard Schelling"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
 # ESP-IDF v6.0.2's PPA driver, with L8 blend input added by the Descent port
-# (components/esp_driver_ppa/src/ppa_blend.c). Its sources carry their own
-# SPDX headers.
+# and taken from tanmatsu-shockolate (src/ppa_blend.c and
+# include/driver/ppa.h). Its sources carry their own SPDX headers.
 [[annotations]]
 path = "components/esp_driver_ppa/**"
 precedence = "closest"

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CC0-1.0
 #
 # Host test of the patched DOSBox Pure tree (the harness is harness.cpp).
-# Builds the core four times on a PC, each linked with harness.cpp:
+# Builds the core five times on a PC, each linked with harness.cpp:
 #   upstream  - the submodule as it is (full TLB of 1M entries, all files)
 #   tlb65536  - the patched tree, 64K TLB slots (what the badge uses)
 #   tlb256    - the patched tree, 256 slots, so pages push each other out
@@ -13,7 +13,7 @@
 # The patched builds use the badge's source list: without midi.cpp,
 # nukedsc55.cpp and voodoo.cpp, with the stubs from components/dosbox/patch/.
 #
-#   make -j16                 build all four
+#   make -j16                 build all five
 #   make test KEEN4=... WOLF3D=... DOOM=... QUAKE=...   build and compare
 #
 # Nothing is written to the source tree: all output goes to $(OUT).

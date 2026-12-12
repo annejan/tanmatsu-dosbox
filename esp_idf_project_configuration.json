@@ -12,7 +12,7 @@
         "sdkconfigs/general",
         "sdkconfigs/tanmatsu"
       ],
-      "sdkconfigFilePath": "sdkconfig"
+      "sdkconfigFilePath": "sdkconfig_tanmatsu"
     },
     "env": {},
     "idfTarget": "esp32p4",

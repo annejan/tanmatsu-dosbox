@@ -1,5 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
-# SPDX-License-Identifier: CC0-1.0
+# SPDX-FileCopyrightText: 2020-2026 Bernhard Schelling
+# SPDX-FileCopyrightText: 2002-2021 The DOSBox Team
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The find texts below quote DOSBox Pure's code (GPL-2.0-or-later); this
+# file is under the GPL version 3 or later, as the rest of the port.
 #
 # Makes a patched copy of the DOSBox Pure tree. The submodule stays as
 # upstream has it; the build compiles the copy.

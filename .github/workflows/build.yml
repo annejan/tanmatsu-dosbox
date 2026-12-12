@@ -7,39 +7,38 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   reuse:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The repository's own files. The submodules (dosbox-pure, port-kit)
-      # keep their own licence files; REUSE.toml names the licences of the
-      # parts of them that are built into the app. `reuse lint` skips
-      # submodules, so it counts the licences that only they use as unused:
-      # those, and only those, are accepted here.
+        with:
+          submodules: recursive
+      # The repository and its submodules (dosbox-pure, port-kit) together:
+      # REUSE.toml names the licences of the submodule files.
+      - uses: fsfe/reuse-action@v6
+        with:
+          args: --include-submodules lint
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install reuse
-      - name: REUSE lint
+      # The app repository's schema for metadata.json, and a tag that matches
+      # its version and the Makefile's revision.
+      - name: Metadata
         run: |
-          for l in GPL-2.0-or-later MIT BSD-2-Clause Unlicense; do
-            test -f "LICENSES/$l.txt" || { echo "LICENSES/$l.txt is missing"; exit 1; }
-          done
-          report=$(reuse lint --json || true)
-          printf '%s' "$report" | python3 -c '
-          import json, sys
-          SUBMODULE_ONLY = {"GPL-2.0-or-later", "MIT", "BSD-2-Clause", "Unlicense"}
-          report = json.load(sys.stdin)
-          problems = {k: v for k, v in report["non_compliant"].items() if v}
-          unused = set(problems.pop("unused_licenses", []))
-          if unused - SUBMODULE_ONLY:
-              problems["unused_licenses"] = sorted(unused - SUBMODULE_ONLY)
-          if problems:
-              print(json.dumps(problems, indent=2))
-              sys.exit(1)
-          print("REUSE: compliant (some licences are used by submodule files only)")
-          '
+          pip install jsonschema
+          curl -sSfL https://raw.githubusercontent.com/Nicolai-Electronics/app-repository/main/.validator/schema.json -o /tmp/schema.json
+          python3 -c 'import json, jsonschema; jsonschema.validate(json.load(open("metadata/metadata.json")), json.load(open("/tmp/schema.json")))'
+          cmp LICENSE metadata/LICENSE
+          r=$(python3 -c 'import json; print(json.load(open("metadata/metadata.json"))["application"][0]["revision"])')
+          grep -q "^APP_REVISION ?= $r$" Makefile || { echo "Makefile APP_REVISION is not $r"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            v=$(python3 -c 'import json; print(json.load(open("metadata/metadata.json"))["version"])')
+            test "${GITHUB_REF_NAME#v}" = "$v" || { echo "tag $GITHUB_REF_NAME is not version $v"; exit 1; }
+          fi
 
   build:
     runs-on: ubuntu-latest
@@ -59,12 +58,18 @@ jobs:
           size=$(stat -c %s dosbox-tanmatsu.bin)
           echo "application.bin: $size bytes, limit 3276800"
           test "$size" -le 3276800
+          # The source of the binary, submodules included: GitHub's own
+          # source archives leave the submodules out.
+          git ls-files --recurse-submodules -z | tar --null -T - -czf dosbox-tanmatsu-src.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: dosbox-tanmatsu
-          path: dosbox-tanmatsu.bin
+          path: |
+            dosbox-tanmatsu.bin
+            dosbox-tanmatsu-src.tar.gz
 
-  # A tag like v0.1.0 makes a GitHub release with the binary attached.
+  # A tag like v0.1.0 makes a GitHub release with the binary and its source
+  # attached.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [reuse, build]
@@ -75,10 +80,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - name: Attach the binary to the release
+      - name: Attach the binary and source to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dosbox-*.bin
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dosbox-tanmatsu.bin dosbox-tanmatsu-src.tar.gz

@@ -1,7 +1,13 @@
 /*
  * SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
  *
  * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * tanmatsu-descent: a copy of ESP-IDF v6.0.2's driver/ppa.h with
+ * ppa_blend_set_l8_clut() added.
  */
 
 #pragma once

@@ -44,10 +44,11 @@
 
 static const char TAG[] = "dbp";
 
-// The tick profiler on the emulation thread. Off: DOSBox Pure ends that
-// thread and starts a new one on every restart from its menu, and the
-// profiler would then read a task that is gone. Turn on for a measuring
-// build that does not restart.
+// The tick profiler on the emulation thread, on in debug builds. DOSBox
+// Pure ends that thread and starts a new one on every restart from its
+// menu, and the profiler then reads a task that is gone: do not restart
+// from the menu in a measuring run. Report:
+//   port-kit/tools/profile_report.py profile.bin build/tanmatsu/application.elf
 #ifndef DBP_PROFILE
 #define DBP_PROFILE 1
 #endif
@@ -216,7 +217,7 @@ static bool unload_with_timeout(void) {
 
 // main.c points stdout and stderr (DOSBox's own messages) at stdout.txt on
 // the card. FAT writes a file's size only at fsync or close: without this the
-// file reads as empty after every run (port-game symptoms.md). Not from the
+// file reads as empty after every run (tanmatsu-skills, port-game references/symptoms.md). Not from the
 // input task's way out: the emulation thread may hold the card's lock.
 static void sync_stdout(void) {
     fflush(stdout);

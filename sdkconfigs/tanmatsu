@@ -70,6 +70,7 @@ CONFIG_COMPILER_CXX_RTTI=y
 
 # The port kit. The core mixes at 32000 Hz (dosbox_pure_audiorate): the
 # codec is asked for the same, and the frontend resamples to the rate it
-# measures. The crash record and stall detector stay on in every build.
+# measures. The crash record stays on in every build: a crashed run goes
+# back to the launcher. The stall detector runs in debug builds only.
 CONFIG_TPK_AUDIO_SAMPLE_RATE=32000
 CONFIG_TPK_CRASHLOG=y

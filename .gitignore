@@ -19,3 +19,12 @@ CLAUDE.md
 badgelink
 /gamedata
 /NOTES.md
+
+# Local tools and anything that must not be published
+.claude/
+*.pyc
+appfs.bin
+# Game data and captures from the badge
+*.zip
+*.ppm
+profile.bin

@@ -1,4 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-FileCopyrightText: 2020-2026 Bernhard Schelling
+// SPDX-FileCopyrightText: 2002-2021 The DOSBox Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Functions the DOSBox Pure core calls that picolibc or the badge build does

@@ -12,8 +12,9 @@ APP_REVISION ?= 2
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
 # Build parameters
-# RELEASE=1: no log, crash report or other debugging aids (sdkconfigs/release
-# and DOSBOX_RELEASE in the code), in a build folder of its own.
+# RELEASE=1: no log, stall detector, unattended runs, profiler or screenshots
+# (sdkconfigs/release and DOSBOX_RELEASE in the code), in a build folder of
+# its own.
 RELEASE ?= 0
 ifeq ($(RELEASE), 1)
 VARIANT := -release
@@ -89,13 +90,13 @@ install-sd: $(if $(filter $(BUILD)/application.bin,$(BIN)),build)
 	for dir in /sd/apps $(SD_APP_DIR); do \
 		./badgelink.sh fs stat $$dir > /dev/null 2>&1 || ./badgelink.sh fs mkdir $$dir; \
 	done; \
-	for f in metadata.json icon16.png icon32.png icon64.png; do \
+	for f in metadata.json icon16.png icon32.png icon64.png LICENSE; do \
 		./badgelink.sh fs upload $(SD_APP_DIR)/$$f ../../metadata/$$f; \
 	done; \
 	./badgelink.sh fs upload $(SD_APP_DIR)/$(APP_EXECUTABLE) $(abspath $(BIN))
 
 # DOS games onto the card, one folder or .zip each: make install-games GAMES="path/keen4 path/wolf3d.zip"
-# A folder is copied whole into /sd/dosbox/<folder name>/.
+# A folder is copied whole into /sd/dosbox/<folder name>/. Paths with spaces do not work.
 GAMES ?=
 .PHONY: install-games
 install-games:
@@ -123,7 +124,8 @@ install-metadata:
 	./badgelink.sh fs upload $(APP_DIR)/metadata.json ../../metadata/metadata.json; \
 	./badgelink.sh fs upload $(APP_DIR)/icon16.png ../../metadata/icon16.png; \
 	./badgelink.sh fs upload $(APP_DIR)/icon32.png ../../metadata/icon32.png; \
-	./badgelink.sh fs upload $(APP_DIR)/icon64.png ../../metadata/icon64.png
+	./badgelink.sh fs upload $(APP_DIR)/icon64.png ../../metadata/icon64.png; \
+	./badgelink.sh fs upload $(APP_DIR)/LICENSE ../../metadata/LICENSE
 
 .PHONY: run
 run:
@@ -156,7 +158,7 @@ eim-sdk:
 
 .PHONY: check-sdk
 check-sdk:
-	@if test -d $(IDF_PATH); then \
+	@if test -n "$(IDF_PATH)" && test -d "$(IDF_PATH)"; then \
 		printf '%s\n' "ESP-IDF $(IDF_VERSION) found!"; \
 	else \
 		printf 'ESP-IDF SDK not found. %s\n' "Please install ESP-IDF $(IDF_VERSION), either by running 'make prepare' (installs to this folder) or 'make eim-sdk' (installs using Espressif installation manager) or if manually installed set the IDF_PATH and IDF_TOOLS_PATH environment variables or create files .IDF_PATH and .IDF_TOOLS_PATH in this folder containing the paths." >&2; \
@@ -214,7 +216,7 @@ checkbuildenv:
 # Building
 
 .PHONY: build
-build: check-sdk icons checkbuildenv
+build: check-sdk checkbuildenv
 	source "$(IDF_SOURCE)" >/dev/null && idf.py $(IDF_PARAMS) build
 
 .PHONY: reconfigure
@@ -225,13 +227,6 @@ reconfigure: check-sdk checkbuildenv
 
 # No flash, erase or monitor targets: never point esptool or idf.py at a
 # badge's serial port. Apps go on the badge over badgelink (make install).
-
-.PHONY: prepappfs
-prepappfs:
-	source "$(IDF_SOURCE)" && \
-	python3 managed_components/badgeteam__appfs/tools/appfs_generate.py \
-	8192000 \
-	appfs.bin
 
 .PHONY: openocd
 openocd:
@@ -267,43 +262,13 @@ size-components:
 size-files:
 	source "$(IDF_SOURCE)" && idf.py $(IDF_PARAMS) size-files
 
-.PHONY: efuse
-efuse:
-	$(IDF_PATH)/components/efuse/efuse_table_gen.py --idf_target esp32p4 $(IDF_PATH)/components/efuse/esp32p4/esp_efuse_table.csv main/esp_efuse_custom_table.csv
-
 # Formatting
 
 .PHONY: format
 format:
-	find main/ -iname '*.h' -o -iname '*.c' -o -iname '*.cpp' | xargs clang-format -i
+	find main/ components/dosbox/port components/dosbox/patch \( -iname '*.h' -o -iname '*.c' -o -iname '*.cpp' \) | xargs clang-format -i
 
-# Re-compile protobuf files
-# If you are an end user, you do not need to run this;
-# the output files are already there in the repository.
-
-.PHONY: compile-protobuf
-compile-protobuf:
-	protoc --pyi_out=tools --python_out=tools badgelink.proto
-	python3 main/badgelink/nanopb/generator/nanopb_generator.py -D main/badgelink -f badgelink.options badgelink.proto
-
-# Take all svg files from main/static/icons and put them in main/fat/icons as png using tools/connvert.sh
-ICONS_SRC := $(wildcard main/static/icons/*.svg)
-ICONS_DST := $(patsubst main/static/icons/%.svg,main/fat/icons/%.png,$(ICONS_SRC))
-
-.PHONY: icons
-icons: $(ICONS_DST)
-
-main/fat/icons/%.png: main/static/icons/%.svg
-	mkdir -p main/fat/icons
-	tools/convert.sh $< $@
-	
 # Build all targets
 .PHONY: buildall
 buildall:
 	$(MAKE) build DEVICE=tanmatsu
-
-# Vscode
-.PHONY: vscode
-vscode:
-	rm -rf .vscode
-	cp -r .vscode.template .vscode

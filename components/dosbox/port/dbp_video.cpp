@@ -56,7 +56,8 @@ static dbp_video_stats_t stats;
 static ppa_client_handle_t blend_client = NULL;
 static bool                blend_failed = false;
 // The table of the frame being converted: in internal RAM, because the
-// driver may load it from an interrupt (port-game display.md).
+// driver may load it from an interrupt (tanmatsu-skills, port-game
+// references/display.md).
 static DRAM_ATTR uint32_t blend_clut[256];
 static uint16_t           clut565[256];  // the same for the CPU
 #ifndef DOSBOX_RELEASE
@@ -267,8 +268,8 @@ static void present8(const dbp_raw8_frame_t* f, unsigned factor, uint16_t* pictu
         stats.ppa++;
 #ifndef DOSBOX_RELEASE
         if (!checked && stats.ppa == 300) {
-            // Once: the PPA against the CPU, pixel by pixel (port-game
-            // display.md, "Check the PPA against the CPU in the build").
+            // Once: the PPA against the CPU, pixel by pixel (tanmatsu-skills,
+            // port-game references/display.md, "Check the PPA against the CPU in the build").
             checked        = true;
             uint16_t* ref  = (uint16_t*)heap_caps_malloc((size_t)out_w * out_h * 2, MALLOC_CAP_SPIRAM);
             if (ref != NULL) {
