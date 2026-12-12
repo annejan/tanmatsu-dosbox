@@ -28,6 +28,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "soc/cache_reg.h"
+#include "tpk_sdlog.h"
 
 static const char TAG[] = "jitspike";
 
@@ -92,7 +93,8 @@ static bool in_psram(const void* p) {
 
 // Lets the SD log task write the lines so far, before a step that may crash.
 static void settle(void) {
-    vTaskDelay(pdMS_TO_TICKS(300));
+    vTaskDelay(pdMS_TO_TICKS(100));
+    tpk_sdlog_sync();
 }
 
 // 1. "addi a0, zero, 42; ret" in the buffer, called.
@@ -156,6 +158,7 @@ static void fetch_test(const char* what, uint32_t* buf, size_t words_max, int k,
     if ((size_t)k + 8 > words_max) {
         return;
     }
+    settle();
     size_t n = emit_loop(buf, k, iterations);
     publish(in_psram(buf) ? SYNC_RAW : SYNC_MSYNC, buf, n * 4);
     ((fn_t)buf)();  // warm
@@ -169,8 +172,11 @@ static void fetch_test(const char* what, uint32_t* buf, size_t words_max, int k,
 }
 
 // 4. Rewrite "addi a0, zero, v; ret", publish, call; count wrong returns.
+// "fence.i only" is not tried: on the badge it fetched zeros (an illegal
+// instruction, MTVAL 0) on the first call, so the cache operations are
+// needed, not only fence.i.
 static void stale_test(uint32_t* buf) {
-    for (int how = 0; how < SYNC_COUNT; how++) {
+    for (int how = SYNC_RAW; how < SYNC_COUNT; how++) {
         int       wrong = 0;
         const int n     = 10000;
         for (int i = 0; i < n; i++) {
@@ -220,9 +226,12 @@ void jitspike_run(void) {
     }
     bool ps_ok = exec_test("PSRAM", ps);
     bool in_ok = exec_test("internal RAM", in);
+    settle();
     if (ps_ok) {
         sync_cost(ps);
+        settle();
         stale_test(ps);
+        settle();
     }
     static const int ks[] = {64, 1024, 3500};
     for (unsigned i = 0; i < sizeof(ks) / sizeof(ks[0]); i++) {
@@ -239,9 +248,11 @@ void jitspike_run(void) {
         fetch_test("PSRAM", ps, big / 4, 122880, 20);   // 480 KB: past L2
     }
     ESP_LOGI(TAG, "JIT spike done, apart from misaligned loads");
+    settle();
     misaligned_test((uint8_t*)in);
     misaligned_test((uint8_t*)ps);
     heap_caps_free(ps);
     heap_caps_free(in);
     ESP_LOGI(TAG, "JIT spike: all done");
+    settle();
 }
