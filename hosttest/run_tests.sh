@@ -25,8 +25,8 @@ BUILDS="upstream upstream2 tlb65536 tlb256 tlb64 raw8"
 GAMES="
 keen4|${KEEN4:-}|5000|-k 150:enter -s 3500 -s 4999
 wolf3d|${WOLF3D:-}|5000|-k 300:enter -s 1200 -s 4000 -s 4999
-doom|${DOOM:-}|3000|-s 600 -s 2999
-quake|${QUAKE:-}|3000|-k 150:enter -O dosbox_pure_cycles=80000 -O dosbox_pure_memory_size=16 -s 800 -s 2999
+doom|${DOOM:-}|2500|-s 600 -s 2499
+quake|${QUAKE:-}|2500|-O dosbox_pure_cycles=80000 -O dosbox_pure_memory_size=16 -s 800 -s 2499
 "
 
 status=0

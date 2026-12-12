@@ -31,6 +31,12 @@ extern "C" {
 /// (/sd/dosbox/autorun.txt, main.c). Call before dbp_tanmatsu_run().
 void dbp_tanmatsu_auto_leave(uint32_t seconds);
 
+/// Debug builds: keys to press by themselves, "<seconds> <key> [down|up]" a
+/// line, seconds from the first frame (keys: enter, space, esc, up, down,
+/// left, right, ctrl, alt, shift, tab, backspace, a-z, 0-9, f1-f12). Call
+/// before dbp_tanmatsu_run().
+void dbp_tanmatsu_key_script(const char* script);
+
 /// Run DOSBox Pure on `content`: a full path to a game folder, a .zip or
 /// .dosz, an .exe/.com/.bat, a disc image, or NULL for a DOS prompt with the
 /// start menu. `input_queue` is the BSP input queue (bsp_input_get_queue()).

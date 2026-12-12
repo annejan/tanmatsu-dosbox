@@ -19,12 +19,18 @@
 // key became when it went down is kept, so it comes up as the same key
 // whatever Fn does meanwhile (tanmatsu-amiga keys.c fn_made).
 
+#include <algorithm>
 #include <atomic>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <vector>
 
 #include "bsp/input.h"
 #include "dbp_frontend.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/task.h"
 #include "tpk_audio.h"
 #include "tpk_crashlog.h"
@@ -323,7 +329,103 @@ void dbp_input_set_keyboard_callback(retro_keyboard_event_t callback) {
 
 static void handle_event(const bsp_input_event_t* event);
 
+// ---- key script (debug builds, unattended runs) ----
+// Lines of "<seconds> <key> [down|up]", times from the first poll; without
+// down or up the key is tapped (up 0.1 s later). For runs without a human:
+// main.c passes what follows the second line of /sd/dosbox/autorun.txt.
+
+struct script_event_t {
+    int64_t  at_us;
+    uint16_t key;
+    bool     down;
+};
+
+static std::vector<script_event_t> script;
+static size_t                      script_next  = 0;
+static int64_t                     script_start = 0;
+
+static uint16_t script_key(const char* name) {
+    static const struct {
+        const char* name;
+        uint16_t    key;
+    } names[] = {
+        {"enter", RETROK_RETURN}, {"space", RETROK_SPACE},  {"esc", RETROK_ESCAPE},  {"up", RETROK_UP},
+        {"down", RETROK_DOWN},    {"left", RETROK_LEFT},    {"right", RETROK_RIGHT}, {"ctrl", RETROK_LCTRL},
+        {"alt", RETROK_LALT},     {"shift", RETROK_LSHIFT}, {"tab", RETROK_TAB},     {"backspace", RETROK_BACKSPACE},
+    };
+    for (const auto& n : names) {
+        if (strcasecmp(name, n.name) == 0) {
+            return n.key;
+        }
+    }
+    if (name[0] != '\0' && name[1] == '\0') {
+        const char c = name[0];
+        if (c >= 'a' && c <= 'z') return (uint16_t)(RETROK_a + (c - 'a'));
+        if (c >= 'A' && c <= 'Z') return (uint16_t)(RETROK_a + (c - 'A'));
+        if (c >= '0' && c <= '9') return (uint16_t)(RETROK_0 + (c - '0'));
+    }
+    if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
+        const int n = atoi(name + 1);
+        if (n >= 1 && n <= 12) return (uint16_t)(RETROK_F1 + n - 1);
+    }
+    return 0;
+}
+
+void dbp_input_set_script(const char* text) {
+    script.clear();
+    script_next = 0;
+    for (const char* line = text; line != NULL && *line != '\0';) {
+        const char* end = strchr(line, '\n');
+        char        buf[64];
+        const size_t len = end ? (size_t)(end - line) : strlen(line);
+        snprintf(buf, sizeof(buf), "%.*s", (int)(len < sizeof(buf) - 1 ? len : sizeof(buf) - 1), line);
+        line = end ? end + 1 : NULL;
+        float seconds = 0;
+        char  name[16] = "", how[8] = "";
+        const int got = sscanf(buf, "%f %15s %7s", &seconds, name, how);
+        if (got < 2) {
+            continue;
+        }
+        const uint16_t key = script_key(name);
+        if (key == 0) {
+            ESP_LOGW(TAG, "Key script: no key \"%s\"", name);
+            continue;
+        }
+        const int64_t at = (int64_t)(seconds * 1e6f);
+        if (got == 3 && strcasecmp(how, "up") == 0) {
+            script.push_back({at, key, false});
+        } else if (got == 3 && strcasecmp(how, "down") == 0) {
+            script.push_back({at, key, true});
+        } else {
+            script.push_back({at, key, true});
+            script.push_back({at + 100000, key, false});
+        }
+    }
+    std::stable_sort(script.begin(), script.end(),
+                     [](const script_event_t& a, const script_event_t& b) { return a.at_us < b.at_us; });
+    ESP_LOGI(TAG, "Key script: %u events", (unsigned)script.size());
+}
+
+static void script_poll(void) {
+    if (script_next >= script.size()) {
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    if (script_start == 0) {
+        script_start = now;
+    }
+    while (script_next < script.size() && now - script_start >= script[script_next].at_us) {
+        const script_event_t& e = script[script_next++];
+        if (e.down) {
+            key_down(e.key);
+        } else {
+            key_up(e.key);
+        }
+    }
+}
+
 void dbp_input_poll(void) {
+    script_poll();
     if (direct) {
         l3_tap = false;
         bsp_input_event_t event;

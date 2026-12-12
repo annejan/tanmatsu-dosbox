@@ -513,19 +513,26 @@ void app_main(void) {
     // A run without a human: /sd/dosbox/autorun.txt holds the content (under
     // /sd/dosbox, may end in #PROGRAM.EXE inside a zip; "-" for the DOS
     // prompt) and, on the next line, the seconds before leaving by itself.
-    // It is renamed first, so a crash does not start it again.
+    // Any further lines are keys to press: "<seconds> <key> [down|up]"
+    // (dbp_tanmatsu_key_script()). It is renamed first, so a crash does not
+    // start it again.
     {
         FILE* f = fopen(DBP_GAMES_DIR "/autorun.txt", "r");
         if (f != NULL) {
             static char auto_path[DBP_PATH_MAX];
+            static char keys[2048];
             char        name[NAME_MAX_LEN] = "";
+            char        line[32]           = "";
             unsigned    seconds            = 0;
+            size_t      keys_len           = 0;
             if (fgets(name, sizeof(name), f) != NULL) {
                 name[strcspn(name, "\r\n")] = '\0';
-                if (fscanf(f, "%u", &seconds) != 1) {
+                if (fgets(line, sizeof(line), f) == NULL || sscanf(line, "%u", &seconds) != 1) {
                     seconds = 0;
                 }
+                keys_len = fread(keys, 1, sizeof(keys) - 1, f);
             }
+            keys[keys_len] = '\0';
             fclose(f);
             remove(DBP_GAMES_DIR "/autorun-done.txt");
             rename(DBP_GAMES_DIR "/autorun.txt", DBP_GAMES_DIR "/autorun-done.txt");
@@ -541,6 +548,7 @@ void app_main(void) {
                 screen_free();
                 tpk_sdlog_flush();
                 dbp_tanmatsu_auto_leave(seconds);
+                dbp_tanmatsu_key_script(keys);
                 xQueueReset(queue);
                 dbp_tanmatsu_run(auto_content, queue);
             }

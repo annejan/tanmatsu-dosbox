@@ -81,6 +81,9 @@ void dbp_input_set_keyboard_callback(retro_keyboard_event_t callback);
 
 /// libretro input_poll: take the waiting keys and hand them to the core.
 void dbp_input_poll(void);
+/// Debug builds: scripted keys, "<seconds> <key> [down|up]" a line (see
+/// dbp_input.cpp). The text is parsed at once.
+void dbp_input_set_script(const char* text);
 
 /// libretro input_state.
 int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned id);

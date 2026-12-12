@@ -29,14 +29,30 @@
 //   the init handler links the page again with the CPL that holds then.
 // - A page that is in its slot behaves exactly like the full TLB, including
 //   the phys_page value that upstream keeps after an unlink.
+//
+// The first DBP_TLB_LOW_PAGES pages (16 MB of linear addresses) skip all of
+// that: each has a slot of its own in dbp_tlb_low, always present, indexed
+// directly, as upstream's arrays. Real mode (all of it below 0x110000) and
+// the low part of DOS extenders' flat memory never touch the hashed slots.
+// A NULL handler there stands for the init handler, so that a flush is a
+// memset. On the badge the hashed lookup was ~20% of the emulation thread
+// (build 4 profile, Wolf3D).
 
 #ifndef DBP_TLB_H
 #define DBP_TLB_H
+
+#include <string.h>
 
 // Number of slots: a power of two. The host test builds with 256 to force
 // evictions all the time.
 #ifndef DBP_TLB_SLOTS
 #define DBP_TLB_SLOTS 65536
+#endif
+
+// Pages below this have direct slots (dbp_tlb_low). 0 turns them off (the
+// host test does, to keep the hashed slots under test).
+#ifndef DBP_TLB_LOW_PAGES
+#define DBP_TLB_LOW_PAGES 4096
 #endif
 
 // Lets the build put the slots in a given section, for example PSRAM.
@@ -65,6 +81,7 @@ struct DBP_TLBSlot {
 enum : Bit32u { DBP_TLB_NOPAGE = 0xFFFFFFFFu };
 
 extern DBP_TLBSlot dbp_tlb_slots[DBP_TLB_SLOTS];
+extern DBP_TLBSlot dbp_tlb_low[DBP_TLB_LOW_PAGES ? DBP_TLB_LOW_PAGES : 1];
 // Upstream's init_page_handler (paging.cpp), made global by the patch: it is
 // the handler of every page that is not in the TLB.
 extern PageHandler *dbp_tlb_init_handler;
@@ -84,8 +101,11 @@ static INLINE DBP_TLBSlot &DBP_TLB_Slot(Bitu page) {
 
 // Every page back to the init state (PAGING_InitTLB, load of a save state).
 // Only the tags matter: a slot's other fields are set when it is taken.
+// The direct slots: all fields to the init state (NULL handlers stand for
+// the init handler).
 static inline void DBP_TLB_Flush(void) {
     for (Bitu i = 0; i < DBP_TLB_SLOTS; i++) dbp_tlb_slots[i].tag = DBP_TLB_NOPAGE;
+    if (DBP_TLB_LOW_PAGES) memset(dbp_tlb_low, 0, sizeof(dbp_tlb_low));
 }
 
 // Give the slot to a page, in the init state.
@@ -100,9 +120,12 @@ static inline void DBP_TLB_Claim(DBP_TLBSlot &s, Bitu page) {
 
 template <typename T> struct DBP_TLBDefault {
     static INLINE T get(void) { return T(0); }
+    static INLINE T low(T v) { return v; }
 };
 template <> struct DBP_TLBDefault<PageHandler *> {
     static INLINE PageHandler *get(void) { return dbp_tlb_init_handler; }
+    // A direct slot's NULL handler is the init handler.
+    static INLINE PageHandler *low(PageHandler *v) { return v ? v : dbp_tlb_init_handler; }
 };
 
 // What paging.tlb.<field>[page] gives: reads and writes one field of the
@@ -111,10 +134,15 @@ template <typename T, T DBP_TLBSlot::*M, bool CLAIM> struct DBP_TLBRef {
     Bitu page;
 
     INLINE operator T() const {
+        if (GCC_LIKELY(page < (Bitu)DBP_TLB_LOW_PAGES)) return DBP_TLBDefault<T>::low(dbp_tlb_low[page].*M);
         const DBP_TLBSlot &s = DBP_TLB_Slot(page);
         return (s.tag == (Bit32u)page) ? s.*M : DBP_TLBDefault<T>::get();
     }
     INLINE const DBP_TLBRef &operator=(T v) const {
+        if (GCC_LIKELY(page < (Bitu)DBP_TLB_LOW_PAGES)) {
+            dbp_tlb_low[page].*M = v;
+            return *this;
+        }
         DBP_TLBSlot &s = DBP_TLB_Slot(page);
         if (GCC_LIKELY(s.tag == (Bit32u)page)) {
             s.*M = v;
@@ -149,6 +177,7 @@ struct DBP_TLB {
 // Put once in paging.cpp by the patch.
 #define DBP_TLB_DEFINE_STORAGE                                                                                         \
     alignas(64) DBP_TLBSlot DBP_TLB_STORAGE_ATTR dbp_tlb_slots[DBP_TLB_SLOTS];                                       \
+    alignas(64) DBP_TLBSlot DBP_TLB_STORAGE_ATTR dbp_tlb_low[DBP_TLB_LOW_PAGES ? DBP_TLB_LOW_PAGES : 1];            \
     Bit32u dbp_tlb_claims, dbp_tlb_evictions;
 
 #endif

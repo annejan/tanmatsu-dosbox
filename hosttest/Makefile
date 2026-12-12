@@ -40,8 +40,17 @@ tree:
 upstream:
 	$(MAKE) -f core.mk TREE=$(UPSTREAM) BUILD=$(OUT)/upstream DEFS=
 
-tlb65536 tlb256 tlb64: tlb%: tree
-	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS=-DDBP_TLB_SLOTS=$* $(BADGE)
+# tlb65536 has the badge's direct slots for the low 16 MB; tlb256 has none,
+# so every page goes through the hashed slots; tlb64 has them for real mode
+# only (DBP_TLB_LOW_PAGES, dbp_tlb.h).
+tlb65536: tree
+	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS=-DDBP_TLB_SLOTS=65536 $(BADGE)
+
+tlb256: tree
+	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS="-DDBP_TLB_SLOTS=256 -DDBP_TLB_LOW_PAGES=0" $(BADGE)
+
+tlb64: tree
+	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS="-DDBP_TLB_SLOTS=64 -DDBP_TLB_LOW_PAGES=0x110" $(BADGE)
 
 raw8: tree
 	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS="-DDBP_TLB_SLOTS=65536 -DHARNESS_RAW8" $(BADGE)

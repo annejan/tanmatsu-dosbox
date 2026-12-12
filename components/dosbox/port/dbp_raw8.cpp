@@ -36,7 +36,7 @@ static void expand(record_t* r) {
 }
 
 void DBP_Raw8_FrameEnd(uint32_t* video, uint32_t width, uint32_t /*height*/, uint32_t pad_x, uint32_t pad_y,
-                       uint32_t src_w, uint32_t src_h, const uint8_t* palette, unsigned index, bool need32) {
+                       uint32_t src_w, uint32_t src_h, const uint32_t* palette, unsigned index, bool need32) {
     if (index > 2) {
         return;
     }
@@ -51,8 +51,7 @@ void DBP_Raw8_FrameEnd(uint32_t* video, uint32_t width, uint32_t /*height*/, uin
         f->height           = src_h;
         f->pitch            = width * 4;
         for (int i = 0; i < 256; i++) {
-            const uint8_t* e = palette + i * 4;
-            f->clut[i]       = 0xFF000000u | ((uint32_t)e[0] << 16) | ((uint32_t)e[1] << 8) | e[2];
+            f->clut[i] = 0xFF000000u | (palette[i] & 0x00FFFFFFu);
         }
         r->is8 = true;
     } else {

@@ -30,6 +30,8 @@ static const char TAG[] = "dbp_video";
 #define PANEL_W  800
 #define PANEL_H  480
 #define PICTURES 3
+#define PICTURE_ALIGN 128
+#define PICTURE_BYTES ((PANEL_W * PANEL_H * 2 + PICTURE_ALIGN - 1) & ~(PICTURE_ALIGN - 1))
 
 static uint16_t* pictures[PICTURES];
 static int       picture_now = 0;
@@ -72,7 +74,12 @@ static inline uint32_t average4(uint32_t a, uint32_t b, uint32_t c, uint32_t d) 
 
 bool dbp_video_init(void) {
     for (int i = 0; i < PICTURES; i++) {
-        pictures[i] = tpk_display_alloc_buffer(PANEL_W, PANEL_H);
+        // Aligned to the L2 cache line (128 B), not tpk_display's 64: the
+        // PPA blend writes into them and refuses an output that is not
+        // (ppa_check_buffer_alignment(), "out.buffer addr or
+        // out.buffer_size not aligned to cache line size", build 4).
+        pictures[i] = (uint16_t*)heap_caps_aligned_calloc(PICTURE_ALIGN, 1, PICTURE_BYTES,
+                                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (pictures[i] == NULL) {
             ESP_LOGE(TAG, "No memory for picture %d", i);
             return false;
@@ -216,7 +223,7 @@ static bool blend_convert(uint16_t* out, const uint8_t* pixels, unsigned w, unsi
     op.in_bg                   = in;
     op.in_fg                   = in;
     op.out.buffer              = out;
-    op.out.buffer_size         = ((size_t)w * h * 2 + 63) & ~(size_t)63;
+    op.out.buffer_size         = PICTURE_BYTES;  // the whole picture: a multiple of the cache line
     op.out.pic_w               = w;
     op.out.pic_h               = h;
     op.out.blend_cm            = PPA_BLEND_COLOR_MODE_RGB565;

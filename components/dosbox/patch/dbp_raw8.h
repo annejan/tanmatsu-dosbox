@@ -33,10 +33,13 @@ extern bool dbp_raw8_written;
 // (raw8-line), next to the render state it uses.
 
 // At the core's frame end for buffer `index` (0-2) (dosbox_pure_libretro.cpp,
-// GFX_EndUpdate). `palette`: render.pal.rgb, 256 entries of red, green,
-// blue and a spare byte. `need32`: the core will draw over it in XRGB8888.
+// GFX_EndUpdate). `palette`: render.pal.lut.b32, the 256 XRGB8888 colours
+// the 32-bit scaler would have used for this frame (set at the frame's start
+// by Check_Palette; render.pal.rgb may already hold the next frame's changes,
+// which made 20 of 2500 Doom frames differ in the host test). `need32`: the
+// core will draw over it in XRGB8888.
 void DBP_Raw8_FrameEnd(uint32_t* video, uint32_t width, uint32_t height, uint32_t pad_x, uint32_t pad_y,
-                       uint32_t src_w, uint32_t src_h, const uint8_t* palette, unsigned index, bool need32);
+                       uint32_t src_w, uint32_t src_h, const uint32_t* palette, unsigned index, bool need32);
 
 // The core draws over buffer `index` outside a frame end (its slow-loading
 // box): turn it into XRGB8888 first, if it is 8-bit.

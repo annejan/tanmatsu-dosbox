@@ -106,6 +106,10 @@ void dbp_tanmatsu_auto_leave(uint32_t seconds) {
     auto_leave_s = seconds;
 }
 
+void dbp_tanmatsu_key_script(const char* script) {
+    dbp_input_set_script(script);
+}
+
 [[noreturn]] static void restart_to_launcher(void) {
     bsp_device_restart_to_launcher();
     for (;;) {
