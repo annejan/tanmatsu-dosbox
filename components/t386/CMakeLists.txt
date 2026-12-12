@@ -44,8 +44,16 @@ set(core_srcs
     ${T386_SRC}/t386_vgafont.c)
 file(GLOB port_srcs ${CMAKE_CURRENT_LIST_DIR}/port/*.c)
 
+# T386_INTERNAL_BSS=1: the core's static data stays in internal RAM (as on
+# the Tab5), for comparing; otherwise linker.lf puts it in PSRAM.
+set(t386_lf linker.lf)
+if(T386_INTERNAL_BSS)
+    set(t386_lf "")
+endif()
+
 idf_component_register(
     SRCS ${core_srcs} ${port_srcs}
+    LDFRAGMENTS ${t386_lf}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS ${T386_SRC} ${T386_TAB5}/firmware/tab5_386 ${T386_TREE}
     PRIV_REQUIRES esp_timer esp_mm esp_driver_uart esp_driver_sdmmc sdmmc fatfs
