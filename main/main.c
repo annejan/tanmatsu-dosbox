@@ -515,7 +515,7 @@ void app_main(void) {
     // prompt) and, on the next line, the seconds before leaving by itself.
     // Any further lines are keys to press: "<seconds> <key> [down|up]"
     // (dbp_tanmatsu_key_script()), or core options for this run:
-    // "opt <key>=<value>". It is renamed first, so a crash does not
+    // "opt <key>=<value>". They start at 15% volume ("volume <0-100>"). It is renamed first, so a crash does not
     // start it again.
     {
         FILE* f = fopen(DBP_GAMES_DIR "/autorun.txt", "r");
@@ -550,6 +550,8 @@ void app_main(void) {
                 tpk_sdlog_flush();
                 dbp_tanmatsu_auto_leave(seconds);
                 dbp_tanmatsu_key_script(keys);
+                // Quiet unless asked: unattended runs happen at night too.
+                dbp_tanmatsu_volume(15);
                 // "opt <key>=<value>" lines: core options for this run.
                 for (char* line = keys; line != NULL && *line != '\0';) {
                     char* end = strchr(line, '\n');
@@ -558,7 +560,9 @@ void app_main(void) {
                     }
                     line[strcspn(line, "\r")] = '\0';
                     char* eq = strchr(line, '=');
-                    if (strncmp(line, "opt ", 4) == 0 && eq != NULL) {
+                    if (strncmp(line, "volume ", 7) == 0) {
+                        dbp_tanmatsu_volume(atoi(line + 7));
+                    } else if (strncmp(line, "opt ", 4) == 0 && eq != NULL) {
                         *eq = '\0';
                         dbp_tanmatsu_option(line + 4, eq + 1);
                     }

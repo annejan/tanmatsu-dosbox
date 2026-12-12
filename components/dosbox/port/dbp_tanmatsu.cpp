@@ -114,6 +114,12 @@ void dbp_tanmatsu_option(const char* key, const char* value) {
     dbp_option_override(key, value);
 }
 
+static int start_volume = -1;  // -1: tpk_audio's default
+
+void dbp_tanmatsu_volume(int percent) {
+    start_volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+}
+
 [[noreturn]] static void restart_to_launcher(void) {
     bsp_device_restart_to_launcher();
     for (;;) {
@@ -463,6 +469,9 @@ static void frontend_task(void* arg) {
     (void)arg;
 
     // The sound first: measuring the codec's real rate takes 1.2 s.
+    if (start_volume >= 0) {
+        tpk_audio_set_volume(start_volume);  // kept, and set again at start
+    }
     sound_ok = tpk_audio_ring_start() == ESP_OK;
     if (sound_ok) {
         codec_rate = tpk_audio_ring_measure_rate();

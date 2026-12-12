@@ -42,6 +42,10 @@ void dbp_tanmatsu_key_script(const char* script);
 /// runs (autorun.txt "opt <key>=<value>" lines). Call before dbp_tanmatsu_run().
 void dbp_tanmatsu_option(const char* key, const char* value);
 
+/// The volume to start at, 0-100 (default: tpk_audio's). Unattended runs
+/// start low. Call before dbp_tanmatsu_run().
+void dbp_tanmatsu_volume(int percent);
+
 /// Run DOSBox Pure on `content`: a full path to a game folder, a .zip or
 /// .dosz, an .exe/.com/.bat, a disc image, or NULL for a DOS prompt with the
 /// start menu. `input_queue` is the BSP input queue (bsp_input_get_queue()).

@@ -20,9 +20,14 @@ typedef struct {
 } dbp_option_t;
 
 static const dbp_option_t options[] = {
-    // The interpreter: there is no RISC-V dynarec ("normal" is the default
-    // without one, core_options.h:938). "simple" is only for real mode.
-    {"dosbox_pure_cpu_core", "normal"},
+    // The interpreter: there is no RISC-V dynarec. "simple" fetches code
+    // straight from guest RAM, not through the TLB: Wolf3D in play ran at
+    // ~1800 cycles against ~1300 with "normal" (badge, 2026-12-12). DOSBox
+    // switches to "normal" by itself when a game turns paging on (most
+    // extenders, through VCPI), and for good. Simple runs the wrong bytes
+    // for code in the EMS page frame or in handler memory: the DOS Pure menu
+    // can set "normal" for such a game.
+    {"dosbox_pure_cpu_core", "simple"},
     // As fast as the P4 can: auto-cycles scales CPU_CycleMax from how long
     // the emulation thread is busy each frame.
     {"dosbox_pure_cycles", "max"},
