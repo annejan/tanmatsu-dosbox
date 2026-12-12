@@ -20,6 +20,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -382,15 +383,21 @@ static bool unpack_freedos(void) {
     snprintf(path, sizeof(path), "%s/" FREEDOS_PACKED, app);
     mkdir(DBP_GAMES_DIR, 0777);
     mkdir(FREEDOS_DIR, 0777);
-    FILE*               in    = fopen(path, "rb");
-    FILE*               out   = fopen(FREEDOS_DIR "/hda.img", "wb");
-    const size_t        IN    = 16384;
-    uint8_t*            inbuf = malloc(IN);
-    uint8_t*            dict  = malloc(TINFL_LZ_DICT_SIZE);
-    tinfl_decompressor* d     = malloc(sizeof(tinfl_decompressor));
-    bool                ok    = in != NULL && out != NULL && inbuf != NULL && dict != NULL && d != NULL;
-    size_t              total = 0, next_shown = 0;
-    tinfl_status        status = TINFL_STATUS_FAILED;
+    // The unpacked bytes go to the card 512 KB at a time, from a buffer on
+    // the 128-byte cache line: the SD host DMAs only from such a buffer, and
+    // reads any other through its 2 KB bounce buffer (80.7 s for 32 MB).
+    const size_t        IN      = 16384;
+    const size_t        OUT     = 512 * 1024;
+    FILE*               in      = fopen(path, "rb");
+    FILE*               out     = fopen(FREEDOS_DIR "/hda.img", "wb");
+    uint8_t*            inbuf   = malloc(IN);
+    uint8_t*            dict    = malloc(TINFL_LZ_DICT_SIZE);
+    uint8_t*            outbuf  = heap_caps_aligned_alloc(128, OUT, MALLOC_CAP_SPIRAM);
+    tinfl_decompressor* d       = malloc(sizeof(tinfl_decompressor));
+    bool                ok      = in != NULL && out != NULL && inbuf != NULL && dict != NULL && outbuf != NULL && d != NULL;
+    size_t              total   = 0, next_shown = 0, out_at = 0;
+    tinfl_status        status  = TINFL_STATUS_FAILED;
+    const int64_t       started = esp_timer_get_time();
     if (ok) {
         tinfl_init(d);
         size_t in_avail = 0, in_at = 0, dict_at = 0;
@@ -406,8 +413,20 @@ static bool unpack_freedos(void) {
             status       = tinfl_decompress(d, inbuf + in_at, &in_n, dict, dict + dict_at, &out_n,
                                             TINFL_FLAG_PARSE_ZLIB_HEADER | (eof ? 0 : TINFL_FLAG_HAS_MORE_INPUT));
             in_at += in_n;
-            if (out_n != 0 && fwrite(dict + dict_at, 1, out_n, out) != out_n) {
-                status = TINFL_STATUS_FAILED;
+            for (size_t done = 0; done < out_n;) {
+                size_t n = out_n - done < OUT - out_at ? out_n - done : OUT - out_at;
+                memcpy(outbuf + out_at, dict + dict_at + done, n);
+                out_at += n;
+                done += n;
+                if (out_at == OUT) {
+                    if (fwrite(outbuf, 1, OUT, out) != OUT) {
+                        status = TINFL_STATUS_FAILED;
+                        break;
+                    }
+                    out_at = 0;
+                }
+            }
+            if (status == TINFL_STATUS_FAILED) {
                 break;
             }
             dict_at = (dict_at + out_n) & (TINFL_LZ_DICT_SIZE - 1);
@@ -417,13 +436,17 @@ static bool unpack_freedos(void) {
                 snprintf(message, sizeof(message), "Unpacking FreeDOS: %u of %u MB", (unsigned)(total >> 20),
                          FREEDOS_SIZE >> 20);
                 show_screen(message, "First start of the FreeDOS PC (tiny386)");
-                next_shown += 4u << 20;
+                next_shown += 1u << 20;
             }
             if (status <= TINFL_STATUS_DONE) {
                 break;
             }
         }
+        if (status == TINFL_STATUS_DONE && out_at != 0 && fwrite(outbuf, 1, out_at, out) != out_at) {
+            status = TINFL_STATUS_FAILED;
+        }
     }
+    heap_caps_free(outbuf);
     free(d);
     free(dict);
     free(inbuf);
@@ -434,7 +457,8 @@ static bool unpack_freedos(void) {
         ok = false;
     }
     ok = ok && status == TINFL_STATUS_DONE && total == FREEDOS_SIZE;
-    ESP_LOGI(TAG, "FreeDOS: %s unpacked to %u bytes, %s", path, (unsigned)total, ok ? "done" : "failed");
+    ESP_LOGI(TAG, "FreeDOS: %s unpacked to %u bytes in %.1f s, %s", path, (unsigned)total,
+             (esp_timer_get_time() - started) / 1e6, ok ? "done" : "failed");
     if (!ok) {
         return false;
     }

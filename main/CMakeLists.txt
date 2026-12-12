@@ -28,6 +28,7 @@ idf_component_register(
 		fatfs
 		nvs_flash
 		esp_mm
+		esp_timer
 	INCLUDE_DIRS
 		"."
 )
