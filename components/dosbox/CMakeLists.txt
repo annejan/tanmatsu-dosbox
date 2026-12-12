@@ -99,9 +99,13 @@ set(dbp_srcs ${core_srcs} ${stub_srcs})
 # exceptions (guest page faults are thrown), and upstream's include/ folder.
 # dbp_prefix.h fills what picolibc lacks. No warnings: upstream's code is not
 # ours to fix. -fpermissive: drive_zip.cpp mixes unsigned int and uint32_t,
-# which is unsigned long on this toolchain.
+# which is unsigned long on this toolchain. C_UNALIGNED_MEMORY: the P4 loads
+# and stores misaligned 16- and 32-bit values in hardware (measured with
+# main/jitspike.c: ~6 cycles a load against ~4), so mem.h reads guest words
+# with one load instead of byte by byte. config.h sets it for x86 only.
 set_property(SOURCE ${dbp_srcs} APPEND PROPERTY COMPILE_DEFINITIONS
-    STATIC_LINKING __LIBRETRO__ NDEBUG DISABLE_DYNAREC=1 _FILE_OFFSET_BITS=64)
+    STATIC_LINKING __LIBRETRO__ NDEBUG DISABLE_DYNAREC=1 _FILE_OFFSET_BITS=64
+    C_UNALIGNED_MEMORY=1)
 set_property(SOURCE ${dbp_srcs} APPEND PROPERTY COMPILE_OPTIONS
     -w -std=gnu++11 -fexceptions -fomit-frame-pointer
     -I${DBP_TREE}/include
