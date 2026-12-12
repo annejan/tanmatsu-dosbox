@@ -123,19 +123,12 @@ SPDX-License-Identifier = "Apache-2.0"
 # tiny386 and tab5-pc are submodules without REUSE data of their own. Files
 # that carry their own SPDX tags keep them (seabios, compiler-rt, the
 # third-party parts of tab5-pc; see its THIRD_PARTY_NOTICES.md).
-# tiny386's README: BSD-3-Clause as a whole; fmopl under the LGPL; SeaBIOS
-# under the LGPL-3; some parts from QEMU and TinyEMU under MIT.
+# tiny386's README: BSD-3-Clause as a whole; fmopl under the LGPL; some parts from QEMU and TinyEMU under MIT.
 [[annotations]]
 path = ["components/t386/tiny386/fmopl.c", "components/t386/tiny386/fmopl.h"]
 precedence = "closest"
 SPDX-FileCopyrightText = "1999-2000 Tatsuyuki Satoh, the MAME team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
-
-[[annotations]]
-path = "components/t386/tiny386/seabios/**"
-precedence = "closest"
-SPDX-FileCopyrightText = "the SeaBIOS authors"
-SPDX-License-Identifier = "LGPL-3.0-only"
 
 [[annotations]]
 path = "components/t386/tiny386/**"
