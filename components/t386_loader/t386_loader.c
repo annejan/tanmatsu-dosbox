@@ -134,10 +134,10 @@ static size_t load(void) {
     return 0;
 }
 
-void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
+bool t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
     size_t mem_size = load();
     if (mem_size == 0) {
-        return;
+        return false;
     }
     // The code went in through the data cache: write it out to PSRAM, and
     // drop whatever the instruction cache still has of this area. Through
@@ -151,7 +151,7 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
             ESP_OK) {
         ESP_LOGE(TAG, "cache sync of the plugin area failed");
         memset(t386_plugin_area, 0, sizeof(t386_plugin_head_t));
-        return;
+        return false;
     }
     __asm__ volatile("fence.i" ::: "memory");
 
@@ -166,4 +166,5 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
     // Leave nothing that looks like a plugin: a stale call into the area
     // then crashes at once instead of running old code.
     memset(t386_plugin_area, 0, sizeof(t386_plugin_head_t));
+    return true;
 }

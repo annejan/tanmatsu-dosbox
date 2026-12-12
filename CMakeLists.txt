@@ -14,11 +14,6 @@ endif()
 if(T386_ONLY)
     set(EXCLUDE_COMPONENTS dosbox)
 endif()
-# A release build has no way to start tiny386 yet (main.c starts it from
-# autorun.txt, a debugging aid): no plugin, nothing kept for it.
-if(DOSBOX_RELEASE)
-    list(APPEND EXCLUDE_COMPONENTS t386)
-endif()
 project(application)
 
 # The tiny386 plugin (components/t386): linked after the app, against its

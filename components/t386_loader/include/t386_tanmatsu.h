@@ -4,7 +4,7 @@
 // tiny386 with tab5-pc's translator, the second engine: a PC with SeaBIOS
 // that boots a disk image from the SD card. The engine is a plugin,
 // t386.plg (components/t386): this loads it and runs it. Without a plugin
-// of this app build it logs why and returns at once.
+// of this app build it logs why and returns false at once.
 #pragma once
 #ifdef __cplusplus
 extern "C" {
@@ -15,7 +15,8 @@ extern "C" {
 // until it powers off). keys: a key script, lines of "<seconds> <key>
 // [down|up]" or "<seconds> shot" (a screenshot in the ini's folder); may be
 // NULL.
-void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys);
+#include <stdbool.h>
+bool t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys);
 
 #ifdef __cplusplus
 }

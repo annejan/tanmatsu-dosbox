@@ -73,7 +73,12 @@ static char const TAG[] = "main";
 typedef struct {
     char name[NAME_MAX_LEN];
     bool folder;
+    bool pc;  // a folder with tiny386.ini: the second engine runs it
 } entry_t;
+
+// A folder with this file is a PC for tiny386 (components/t386), not a game
+// for DOSBox: the ini names its BIOS and disk images.
+#define T386_INI "tiny386.ini"
 
 // One picture as large as the panel, kept while the picker runs so a key
 // press does not allocate 750 KB again.
@@ -155,7 +160,7 @@ static void show_screen(const char* message, const char* footer) {
 // The text of a row: a folder gets a slash, and a name too long for the
 // panel is cut with a "~" at the end.
 static void make_label(char* out, size_t size, const entry_t* entry) {
-    snprintf(out, size, "%s%s", entry->name, entry->folder ? "/" : "");
+    snprintf(out, size, "%s%s%s", entry->name, entry->folder ? "/" : "", entry->pc ? " (tiny386 PC)" : "");
     if (strlen(out) > LABEL_CHARS) {
         out[LABEL_CHARS - 1] = '~';
         out[LABEL_CHARS]     = '\0';
@@ -278,6 +283,7 @@ static int by_name(const void* a, const void* b) {
 static int find_games(entry_t* entries) {
     strcpy(entries[0].name, "DOS prompt (no game)");
     entries[0].folder = false;
+    entries[0].pc     = false;
     int  count        = 1;
     DIR* dir          = opendir(DBP_GAMES_DIR);
     if (dir == NULL) {
@@ -304,6 +310,13 @@ static int find_games(entry_t* entries) {
         }
         strcpy(entries[count].name, entry->d_name);
         entries[count].folder = folder;
+        entries[count].pc     = false;
+        if (folder) {
+            char        ini[sizeof(DBP_GAMES_DIR) + NAME_MAX_LEN + sizeof(T386_INI) + 2];
+            struct stat st;
+            snprintf(ini, sizeof(ini), DBP_GAMES_DIR "/%s/" T386_INI, entry->d_name);
+            entries[count].pc = stat(ini, &st) == 0;
+        }
         count++;
     }
     closedir(dir);
@@ -605,6 +618,26 @@ void app_main(void) {
     if (choice == 0) {
         save_last("");
         snprintf(message, sizeof(message), "Starting the DOS prompt...");
+    } else if (entries[choice].pc) {
+        // The second engine: tiny386 boots the PC that the folder's ini describes.
+        static char ini[sizeof(DBP_GAMES_DIR) + NAME_MAX_LEN + sizeof(T386_INI) + 2];
+        save_last(entries[choice].name);
+        snprintf(ini, sizeof(ini), DBP_GAMES_DIR "/%s/" T386_INI, entries[choice].name);
+        snprintf(message, sizeof(message), "Starting %.*s (tiny386)...", LABEL_CHARS - 22, entries[choice].name);
+        free(entries);
+        show_screen(message, "Fn: F7-F12, PgUp/PgDn, Home/End, Del, Ins   Power: leave");
+        screen_free();
+        ESP_LOGI(TAG, "Starting tiny386: %s", ini);
+        tpk_sdlog_flush();
+        if (!t386_tanmatsu_run(ini, 0, NULL)) {
+            show_screen("The tiny386 engine (t386.plg) is missing or from another build",
+                        "Install it with this app: make install-plugin   Power: leave");
+            tpk_sdlog_flush();
+            vTaskDelay(pdMS_TO_TICKS(6000));
+        }
+        tpk_sdlog_flush();
+        vTaskDelay(pdMS_TO_TICKS(500));
+        leave();
     } else {
         save_last(entries[choice].name);
         snprintf(content_path, sizeof(content_path), DBP_GAMES_DIR "/%s", entries[choice].name);

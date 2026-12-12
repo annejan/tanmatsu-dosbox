@@ -5,11 +5,9 @@
 // The badge's side of tiny386 with tab5-pc's translator: the platform layer
 // pc.h asks for (get_uticks, bigmalloc, pcmalloc, load_rom: after tab5-pc's
 // firmware/tab5_386/src/host.c, MIT), the PC's start, the run loop on core 1,
-// the picture onto the panel from core 0, a key script and a heartbeat with
-// the guest's instructions per second.
-//
-// A first version for measuring: no sound out (the mixer runs, its samples
-// are dropped), no keyboard but the script.
+// the picture onto the panel from core 0, the badge's keyboard, the sound
+// to the speaker, a key script for runs without a human and a heartbeat
+// with the guest's instructions per second.
 
 #include "t386_plugin_head.h"
 
@@ -23,8 +21,12 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "bsp/input.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
+#include "tpk_audio.h"
+#include "tpk_audio_ring.h"
 #include "tpk_display.h"
 #include "tpk_sdlog.h"
 
@@ -125,9 +127,26 @@ static void t386_on_shutdown(void) {
     pc->reset_request = 1;
 }
 
+// Key events for the PC: (down << 31) | set-1 code (0xe0xx for the escaped
+// ones). The PC's task hands them over between steps, as tab5-pc's sketch
+// does (input_deliver, tab5_386.ino:156): the keyboard controller is the
+// PC's, and its task runs on the other core.
+static QueueHandle_t key_queue;
+
+static void put_key(int code, bool down) {
+    uint32_t e = (uint32_t)code | (down ? 0x80000000u : 0);
+    if (key_queue != NULL && xQueueSend(key_queue, &e, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "key queue full, a key event is lost");
+    }
+}
+
 static void cpu_task(void* arg) {
     (void)arg;
     while (!atomic_load(&stop_flag) && pc->shutdown_state != 8) {
+        uint32_t e;
+        while (xQueueReceive(key_queue, &e, 0) == pdTRUE) {
+            ps2_put_keycode(pc->kbd, (e & 0x80000000u) != 0, (int)(e & 0xffff));
+        }
         uint32_t c0, c1;
         asm volatile("csrr %0, mcycle" : "=r"(c0));
         pc_step(pc);
@@ -241,6 +260,146 @@ static int parse_keys(const char* keys, key_event_t* ev, int max) {
     return n;
 }
 
+// ---- the badge's keyboard ---------------------------------------------------
+//
+// The badge sends PC scan codes, set 1, with 0x80 for a release and 0xe0xx
+// for the escaped keys: the PC takes them as they are. Fn (or the logo key)
+// gives the keys the badge does not have, as in DOSBox (dbp_input.cpp):
+// F1-F6 = F7-F12, arrows = PgUp/PgDn/Home/End, Backspace = Del, Tab = Ins,
+// right Shift = CapsLock. What a key became when it went down is kept, so
+// it comes up as the same key whatever Fn does meanwhile. The volume keys
+// set the volume, the power button leaves.
+
+#define SC_RELEASE 0x80u
+#define SC_FN      0x55
+#define SC_LOGO    0xe05b
+#define SC_VOL_UP  0xe030
+#define SC_VOL_DN  0xe02e
+
+static uint16_t made[256];  // per physical key (escaped ones at 0x80+): what went down
+static bool     fn_key, fn_logo;
+
+static int map_fn(int code) {
+    switch (code) {
+        case 0x3b: return 0x41;    // F7
+        case 0x3c: return 0x42;    // F8
+        case 0x3d: return 0x43;    // F9
+        case 0x3e: return 0x44;    // F10
+        case 0x3f: return 0x57;    // F11
+        case 0x40: return 0x58;    // F12
+        case 0xe048: return 0xe049;  // PgUp
+        case 0xe050: return 0xe051;  // PgDn
+        case 0xe04b: return 0xe047;  // Home
+        case 0xe04d: return 0xe04f;  // End
+        case 0x0e: return 0xe053;  // Del
+        case 0x0f: return 0xe052;  // Ins
+        case 0x36: return 0x3a;    // CapsLock
+        default: return 0;
+    }
+}
+
+static void volume_step(int delta) {
+    int volume = tpk_audio_get_volume() + delta;
+    volume     = volume < 0 ? 0 : volume > 100 ? 100 : volume;
+    tpk_audio_set_volume(volume);
+    ESP_LOGI(TAG, "Volume %d%%", volume);
+}
+
+// One event from the BSP. Returns true when the player wants to leave.
+static bool handle_input(const bsp_input_event_t* event) {
+    if (event->type == INPUT_EVENT_TYPE_ACTION) {
+        return event->args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON && event->args_action.state;
+    }
+    if (event->type != INPUT_EVENT_TYPE_SCANCODE) {
+        return false;  // navigation and text events repeat the scancodes
+    }
+    uint32_t sc      = (uint32_t)event->args_scancode.scancode;
+    int      code    = (int)(sc & ~SC_RELEASE);
+    bool     pressed = (sc & SC_RELEASE) == 0;
+    if (code == SC_VOL_UP || code == SC_VOL_DN) {
+        if (pressed) {
+            volume_step(code == SC_VOL_UP ? 10 : -10);
+        }
+        return false;
+    }
+    if (code == SC_FN || code == SC_LOGO) {
+        *(code == SC_FN ? &fn_key : &fn_logo) = pressed;
+        return false;
+    }
+    // Set 1 below 0x60 and the escaped keys only: tiny386 takes codes from
+    // 0x60 up as Linux input codes (i8042.c INPUT_MAKE_KEY_MIN).
+    if (!(code < 0x60 || (code >= 0xe000 && code < 0xe080))) {
+        return false;
+    }
+    int slot = code < 0x80 ? code : 0x80 | (code & 0x7f);
+    if (pressed) {
+        // The BSP sends Fn last in a report: ask it too (dbp_input.cpp SC_FNFLAG).
+        bool fn_down = false;
+        bsp_input_read_scancode(BSP_INPUT_SCANCODE_FN, &fn_down);
+        int key = (fn_key || fn_logo || fn_down) ? map_fn(code) : 0;
+        if (key == 0) {
+            key = code;
+        }
+        if (made[slot] != 0 && made[slot] != key) {
+            put_key(made[slot], false);
+        }
+        made[slot] = (uint16_t)key;
+        put_key(key, true);
+    } else if (made[slot] != 0) {
+        put_key(made[slot], false);
+        made[slot] = 0;
+    }
+    return false;
+}
+
+// ---- sound ------------------------------------------------------------------
+//
+// tiny386 mixes the Sound Blaster, the AdLib and the PC speaker at 44.1 kHz
+// stereo (mixer_callback, MIXER_BUF_LEN samples a call). The codec takes
+// what the ring measured (about 32-34 kHz): linear steps between the mixer's
+// frames, in 16.16. The ring is kept between its low and high marks, so a
+// write never waits: the PC keeps its own time.
+
+#define MIX_RATE   44100
+#define RING_AIM   (CONFIG_TPK_AUDIO_RING_LOW + 500)
+#define OUT_CHUNK  256
+
+static bool     sound_on;
+static uint32_t mix_step;  // mixer frames per codec frame, 16.16
+static uint32_t mix_frac = 0x10000;
+static int16_t  mix_in[MIXER_BUF_LEN];
+static int      mix_in_frames, mix_in_at;
+static int16_t  prev_l, prev_r, cur_l, cur_r;
+
+static void next_mixer_frame(void) {
+    if (mix_in_at == mix_in_frames) {
+        mixer_callback(pc, (uint8_t*)mix_in, MIXER_BUF_LEN * 2);
+        mix_in_frames = MIXER_BUF_LEN / 2;
+        mix_in_at     = 0;
+    }
+    prev_l = cur_l, prev_r = cur_r;
+    cur_l  = mix_in[2 * mix_in_at];
+    cur_r  = mix_in[2 * mix_in_at + 1];
+    mix_in_at++;
+}
+
+static void feed_sound(void) {
+    static int16_t out[OUT_CHUNK * 2];
+    while (tpk_audio_ring_level() < RING_AIM) {
+        for (int i = 0; i < OUT_CHUNK; i++) {
+            while (mix_frac >= 0x10000) {
+                next_mixer_frame();
+                mix_frac -= 0x10000;
+            }
+            int f          = (int)mix_frac;
+            out[2 * i]     = (int16_t)(prev_l + (((cur_l - prev_l) * f) >> 16));
+            out[2 * i + 1] = (int16_t)(prev_r + (((cur_r - prev_r) * f) >> 16));
+            mix_frac += mix_step;
+        }
+        tpk_audio_ring_write(out, OUT_CHUNK);
+    }
+}
+
 // The plugin's entry (t386_plugin_head.h): t386_tanmatsu_run() in the app
 // loads the plugin and calls this.
 void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
@@ -293,6 +452,24 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     tpk_sdlog_sync();
 
+    key_queue = xQueueCreate(128, sizeof(uint32_t));
+    QueueHandle_t input = NULL;
+    if (bsp_input_get_queue(&input) == ESP_OK && input != NULL) {
+        xQueueReset(input);  // keys pressed in the game list are not for the PC
+    }
+    // Quiet when nobody is there: unattended runs happen at night too.
+    if (seconds != 0) {
+        tpk_audio_set_volume(15);
+    }
+    sound_on = tpk_audio_ring_start() == ESP_OK;
+    if (sound_on) {
+        uint32_t rate = tpk_audio_ring_measure_rate();
+        mix_step      = (uint32_t)(((uint64_t)MIX_RATE << 16) / rate);
+        ESP_LOGI(TAG, "sound: %d Hz to the codec's %u Hz", MIX_RATE, (unsigned)rate);
+    } else {
+        ESP_LOGE(TAG, "no sound: the audio task did not start");
+    }
+
     atomic_store(&stop_flag, false);
     atomic_store(&cpu_done, false);
     atomic_store(&busy_cycles, 0);
@@ -315,6 +492,15 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
         if (seconds != 0 && ms >= seconds * 1000u) {
             break;
         }
+        bool              leave_now = false;
+        bsp_input_event_t event;
+        while (input != NULL && xQueueReceive(input, &event, 0) == pdTRUE) {
+            leave_now |= handle_input(&event);
+        }
+        if (leave_now) {
+            ESP_LOGI(TAG, "power button: leaving");
+            break;
+        }
         // One key event per 60 ms at most: the guest reads the keyboard
         // once a frame, and a press and release within one frame is lost.
         // A screenshot moves the script's clock on by the time it took.
@@ -327,21 +513,25 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
             } else {
                 key_hold = esp_timer_get_time() + 60000;
                 if (e->down != 0) {
-                    ps2_put_keycode(pc->kbd, 1, e->code);
+                    put_key(e->code, true);
                 }
                 if (e->down != 1) {
                     if (e->down == 2) {
                         vTaskDelay(pdMS_TO_TICKS(60));
                     }
-                    ps2_put_keycode(pc->kbd, 0, e->code);
+                    put_key(e->code, false);
                 }
             }
         }
-        // The mixer drives the Sound Blaster's DMA and the AdLib: 44.1 kHz
-        // stereo, its samples dropped for now.
-        while (next_mix <= now) {
-            mixer_callback(pc, (uint8_t*)mixbuf, MIXER_BUF_LEN * 2);
-            next_mix += (int64_t)(MIXER_BUF_LEN / 2) * 1000000 / 44100;
+        // The mixer drives the Sound Blaster's DMA and the AdLib: it must
+        // run at 44.1 kHz also when there is no sound.
+        if (sound_on) {
+            feed_sound();
+        } else {
+            while (next_mix <= now) {
+                mixer_callback(pc, (uint8_t*)mixbuf, MIXER_BUF_LEN * 2);
+                next_mix += (int64_t)(MIXER_BUF_LEN / 2) * 1000000 / MIX_RATE;
+            }
         }
         if (now >= next_frame) {
             next_frame = now + 33333;
