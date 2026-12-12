@@ -24,7 +24,9 @@ supported.
   FreeDOS PC. It is experimental: see "The FreeDOS PC" below.
 
 Releases: each `v*` tag on GitHub gets the release build,
-`dosbox-tanmatsu.bin`.
+`dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. Version 0.1.0 is
+proposed for the badge's app repository:
+[Nicolai-Electronics/app-repository#295](https://github.com/Nicolai-Electronics/app-repository/pull/295).
 
 ## What the emulated PC has
 
