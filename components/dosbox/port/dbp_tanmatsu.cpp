@@ -39,6 +39,7 @@
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
 #include "tpk_profiler.h"
+#include "../patch/dbp_raw8.h"
 #include "tpk_sdlog.h"
 
 static const char TAG[] = "dbp";
@@ -408,6 +409,9 @@ static bool load_core(void) {
     struct retro_game_info info;
     memset(&info, 0, sizeof(info));
     info.path       = content;
+    // 8-bit pictures as colour numbers, converted by the PPA on core 1
+    // (patch/dbp_raw8.h): the 32-bit scaler took 27% of core 0.
+    dbp_raw8_enabled = true;
     const bool ok   = retro_load_game(content != NULL ? &info : NULL);
     const size_t psram_after = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     TaskHandle_t emu = xTaskGetHandle(DBP_EMU_THREAD_NAME);
@@ -581,9 +585,10 @@ static void frontend_task(void* arg) {
             const double   wall  = (double)(now - log_start);
             // The SD log cuts lines at 255 characters: two lines.
             tpk_sdlog_printf(
-                "dbp: %.1f run/s, %.1f drawn/s (1 in %u), DOS %ux%u at %.2f Hz; per run %.2f ms (draw %.2f "
-                "ms), ring wait %.2f ms; ring %u, %u underruns, %.0f Hz taken of %u\n",
-                runs / secs, drawn_n / secs, (unsigned)(max_skip + 1), video.width, video.height, core_fps,
+                "dbp: %.1f run/s, %.1f drawn/s (1 in %u, %u by PPA), DOS %ux%u at %.2f Hz; per run %.2f ms (draw "
+                "%.2f ms), ring wait %.2f ms; ring %u, %u underruns, %.0f Hz taken of %u\n",
+                runs / secs, drawn_n / secs, (unsigned)(max_skip + 1), (unsigned)(video.ppa - log_video.ppa),
+                video.width, video.height, core_fps,
                 runs ? log_run_us / 1000.0 / runs : 0.0,
                 drawn_n ? (video.draw_us - log_video.draw_us) / 1000.0 / drawn_n : 0.0,
                 runs ? (wait - log_wait_us) / 1000.0 / runs : 0.0, (unsigned)tpk_audio_ring_level(),

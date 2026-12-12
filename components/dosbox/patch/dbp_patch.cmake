@@ -38,7 +38,7 @@ set(DBP_PATCH_GLOBS *.cpp *.h *.c *.inl *.inc LICENSE DOSBOX-AUTHORS DOSBOX-THAN
 set(DBP_PATCH_SKIP "^(\\.git|images/|jni/)|\\.vcxproj")
 
 # Files of this folder that the edits include. They go to <out_dir>/include/.
-set(DBP_PATCH_INJECT dbp_tlb.h)
+set(DBP_PATCH_INJECT dbp_tlb.h dbp_raw8.h)
 
 # ---------------------------------------------------------------------------
 # The edits. Each one: a name, the file, the text to find, the new text.
@@ -151,6 +151,59 @@ DBP_TLB_DEFINE_STORAGE // DBP_TLB: the slots of the hashed TLB]==])
     # CHD CD images (cdrom_image.cpp): a compressed format for CD games,
     # which the badge has no use for. Saves the CHD reader and its
     # decompressors.
+    # --- 8-bit pictures without the 32-bit scaler (see dbp_raw8.h) ---------
+    # The line handler: the line's colour numbers to the start of its 32-bit
+    # line. One output line per input line, as Normal1x's linear handler.
+    _dbp_edit(raw8-line src/gui/render.cpp
+[==[static void RENDER_EmptyLineHandler(const void * src) {
+}
+]==]
+[==[static void RENDER_EmptyLineHandler(const void * src) {
+}
+
+#include "dbp_raw8.h" // DBP_RAW8: 8-bit lines as they are (dbp_patch.cmake)
+static void DBP_Raw8_Line(const void * src) {
+	if (src) { memcpy(render.scale.outWrite, src, render.src.width); dbp_raw8_written = true; }
+	render.scale.outWrite += render.scale.outPitch;
+}
+]==])
+    _dbp_edit(raw8-reset src/gui/render.cpp
+[==[	gfx_flags=GFX_SetSize(width,height,gfx_flags,gfx_scalew,gfx_scaleh,&RENDER_CallBack);
+]==]
+[==[	gfx_flags=GFX_SetSize(width,height,gfx_flags,gfx_scalew,gfx_scaleh,&RENDER_CallBack);
+	dbp_raw8_active = false; // DBP_RAW8: set again below for 8-bit sources
+]==])
+    _dbp_edit(raw8-select src/gui/render.cpp
+[==[		render.scale.linePalHandler = (*lineBlock)[4][render.scale.outMode];
+]==]
+[==[		render.scale.linePalHandler = (*lineBlock)[4][render.scale.outMode];
+		if (dbp_raw8_enabled && render.scale.outMode == scalerMode32 && !render.scale.complexHandler) { // DBP_RAW8
+			render.scale.lineHandler = render.scale.linePalHandler = DBP_Raw8_Line;
+			dbp_raw8_active = true;
+		}
+]==])
+    # The frame end: record the frame, or turn it into XRGB8888 when the core
+    # draws over it next (doubled lines, borders, its menu).
+    _dbp_edit(raw8-frame-end dosbox_pure_libretro.cpp
+[==[	const Bit32u dblw = (Bit32u)render.src.dblw, dblh = (Bit32u)render.src.dblh, srcw = (Bit32u)render.src.width, srch = (Bit32u)render.src.height;
+]==]
+[==[	DBP_Raw8_FrameEnd(buf.video, buf.width, buf.height, buf.pad_x, buf.pad_y, (Bit32u)render.src.width, (Bit32u)render.src.height, (const Bit8u*)render.pal.rgb, // DBP_RAW8
+		(unsigned)((buffer_active + 1) % 3), (buf.pad_x | buf.pad_y) || (dbp_doublescan && (render.src.dblw || render.src.dblh)) || (dbp_intercept_next && dbp_intercept_next->usegfx()));
+	const Bit32u dblw = (Bit32u)render.src.dblw, dblh = (Bit32u)render.src.dblh, srcw = (Bit32u)render.src.width, srch = (Bit32u)render.src.height;
+]==])
+    _dbp_edit(raw8-slow-loading dosbox_pure_libretro.cpp
+[==[	DBP_BufferDrawing& buf = (DBP_BufferDrawing&)dbp_buffers[buffer_active];
+]==]
+[==[	DBP_Raw8_Make32((unsigned)buffer_active); // DBP_RAW8: the box below is XRGB8888
+	DBP_BufferDrawing& buf = (DBP_BufferDrawing&)dbp_buffers[buffer_active];
+]==])
+    _dbp_edit(raw8-include dosbox_pure_libretro.cpp
+[==[#include "dosbox_pure_run.h"
+]==]
+[==[#include "dosbox_pure_run.h"
+#include "dbp_raw8.h" // DBP_RAW8 (dbp_patch.cmake)
+]==])
+
     _dbp_edit(no-chd include/config.h
 [==[#define C_DBP_SUPPORT_CDROM_CHD_IMAGE
 ]==]

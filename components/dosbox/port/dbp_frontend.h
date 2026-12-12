@@ -63,6 +63,7 @@ typedef struct {
     uint32_t skipped;   ///< frames not drawn (by choice or no free picture)
     uint32_t dupes;     ///< video_cb(NULL): the core had no new frame
     uint64_t draw_us;   ///< time spent converting
+    uint32_t ppa;       ///< 8-bit frames converted by the PPA
     unsigned width;     ///< last frame size from the core
     unsigned height;
 } dbp_video_stats_t;

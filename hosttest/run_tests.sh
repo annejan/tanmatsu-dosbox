@@ -19,7 +19,7 @@
 
 set -u
 OUT=${OUT:-${TMPDIR:-/tmp}/dbp-hosttest}
-BUILDS="upstream upstream2 tlb65536 tlb256 tlb64"
+BUILDS="upstream upstream2 tlb65536 tlb256 tlb64 raw8"
 
 # name|path|frames|harness options (keys, screenshots, core options)
 GAMES="

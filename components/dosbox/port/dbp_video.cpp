@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The core's picture to the panel. DOSBox Pure only gives XRGB8888 (pitch
-// width*4); tpk_display takes RGB565 pictures. So each drawn frame is
-// converted on the CPU into one of three pictures, which the present task
+// The core's picture to the panel. DOSBox Pure gives XRGB8888 (pitch
+// width*4), or with the 8-bit path (patch/dbp_raw8.h) the colour numbers of
+// a 256-colour picture plus its palette. tpk_display takes RGB565 pictures.
+// So each drawn frame is converted into one of three pictures: an 8-bit one
+// by the PPA's blend engine through a colour table, the rest on the CPU; which the present task
 // then scales with the PPA while the next frame runs. The core reuses its
 // buffer, so the conversion is done before video_cb returns. This runs on
 // core 1 while the emulation thread runs the next frame on core 0.
@@ -14,7 +16,11 @@
 #include <math.h>
 #include <string.h>
 
+#include "../patch/dbp_raw8.h"
 #include "dbp_frontend.h"
+#include "driver/ppa.h"
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "tpk_display.h"
@@ -39,6 +45,18 @@ static unsigned source_h  = 0;
 static bool     size_bad  = false;  // tpk_display refused the size: do not draw
 
 static dbp_video_stats_t stats;
+
+// The PPA blend client for 8-bit frames (components/esp_driver_ppa: L8 input
+// through a table, from tanmatsu-descent). After a failure the CPU converts.
+static ppa_client_handle_t blend_client = NULL;
+static bool                blend_failed = false;
+// The table of the frame being converted: in internal RAM, because the
+// driver may load it from an interrupt (port-game display.md).
+static DRAM_ATTR uint32_t blend_clut[256];
+static uint16_t           clut565[256];  // the same for the CPU
+#ifndef DOSBOX_RELEASE
+static bool checked = false;  // the PPA was compared with the CPU once
+#endif
 
 static inline uint32_t to565(uint32_t p) {
     return ((p >> 8) & 0xF800) | ((p >> 5) & 0x07E0) | ((p >> 3) & 0x001F);
@@ -170,6 +188,101 @@ static void convert(const uint8_t* data, size_t pitch, unsigned w, unsigned h, u
     }
 }
 
+// An 8-bit frame by the PPA: the blend reads it as background and
+// foreground through blend_clut, the foreground opaque, so the output is the
+// picture itself (tanmatsu-shockolate sdl_video.c, blend_convert()).
+static bool blend_convert(uint16_t* out, const uint8_t* pixels, unsigned w, unsigned h, size_t pitch) {
+    if (blend_failed) {
+        return false;
+    }
+    if (blend_client == NULL) {
+        ppa_client_config_t config   = {};
+        config.oper_type             = PPA_OPERATION_BLEND;
+        config.max_pending_trans_num = 1;
+        if (ppa_register_client(&config, &blend_client) != ESP_OK) {
+            ESP_LOGW(TAG, "No PPA blend client: 8-bit pictures by the CPU");
+            blend_failed = true;
+            return false;
+        }
+    }
+    ppa_in_pic_blk_config_t in = {};
+    in.buffer                  = pixels;
+    in.pic_w                   = (uint32_t)pitch;  // one byte a pixel: the line length in bytes
+    in.pic_h                   = h;
+    in.block_w                 = w;
+    in.block_h                 = h;
+    in.blend_cm                = PPA_BLEND_COLOR_MODE_A8;  // read as L8 through the table
+    ppa_blend_oper_config_t op = {};
+    op.in_bg                   = in;
+    op.in_fg                   = in;
+    op.out.buffer              = out;
+    op.out.buffer_size         = ((size_t)w * h * 2 + 63) & ~(size_t)63;
+    op.out.pic_w               = w;
+    op.out.pic_h               = h;
+    op.out.blend_cm            = PPA_BLEND_COLOR_MODE_RGB565;
+    op.bg_alpha_update_mode    = PPA_ALPHA_FIX_VALUE;
+    op.bg_alpha_fix_val        = 255;
+    op.fg_alpha_update_mode    = PPA_ALPHA_FIX_VALUE;
+    op.fg_alpha_fix_val        = 255;
+    op.mode                    = PPA_TRANS_MODE_BLOCKING;
+    ppa_blend_set_l8_clut(blend_clut);
+    const esp_err_t res = ppa_do_blend(blend_client, &op);
+    ppa_blend_set_l8_clut(NULL);
+    if (res != ESP_OK) {
+        ESP_LOGW(TAG, "PPA blend failed (%s): 8-bit pictures by the CPU", esp_err_to_name(res));
+        ppa_unregister_client(blend_client);
+        blend_client = NULL;
+        blend_failed = true;
+        return false;
+    }
+    return true;
+}
+
+// An 8-bit frame by the CPU, shrunk by `factor` (every factor-th pixel).
+static void convert8(const uint8_t* pixels, size_t pitch, unsigned factor, uint16_t* out, unsigned out_w,
+                     unsigned out_h) {
+    for (unsigned y = 0; y < out_h; y++) {
+        const uint8_t* row = pixels + (size_t)y * factor * pitch;
+        uint16_t*      dst = out + y * out_w;
+        for (unsigned x = 0; x < out_w; x++) {
+            dst[x] = clut565[row[x * factor]];
+        }
+    }
+}
+
+static void present8(const dbp_raw8_frame_t* f, unsigned factor, uint16_t* picture, unsigned out_w,
+                     unsigned out_h) {
+    memcpy(blend_clut, f->clut, sizeof(blend_clut));
+    if (factor == 1 && blend_convert(picture, f->pixels, f->width, f->height, f->pitch)) {
+        stats.ppa++;
+#ifndef DOSBOX_RELEASE
+        if (!checked && stats.ppa == 300) {
+            // Once: the PPA against the CPU, pixel by pixel (port-game
+            // display.md, "Check the PPA against the CPU in the build").
+            checked        = true;
+            uint16_t* ref  = (uint16_t*)heap_caps_malloc((size_t)out_w * out_h * 2, MALLOC_CAP_SPIRAM);
+            if (ref != NULL) {
+                for (int i = 0; i < 256; i++) {
+                    clut565[i] = (uint16_t)to565(f->clut[i]);
+                }
+                convert8(f->pixels, f->pitch, 1, ref, out_w, out_h);
+                unsigned differ = 0;
+                for (unsigned i = 0; i < out_w * out_h; i++) {
+                    differ += ref[i] != picture[i];
+                }
+                ESP_LOGI(TAG, "PPA L8 against the CPU: %u of %u pixels differ", differ, out_w * out_h);
+                heap_caps_free(ref);
+            }
+        }
+#endif
+        return;
+    }
+    for (int i = 0; i < 256; i++) {
+        clut565[i] = (uint16_t)to565(f->clut[i]);
+    }
+    convert8(f->pixels, f->pitch, factor, picture, out_w, out_h);
+}
+
 void dbp_video_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
     if (data == NULL) {
         stats.dupes++;  // no new frame: the panel keeps the last one
@@ -202,8 +315,13 @@ void dbp_video_refresh(const void* data, unsigned width, unsigned height, size_t
         stats.skipped++;
         return;
     }
-    const int64_t t0 = esp_timer_get_time();
-    convert((const uint8_t*)data, pitch, width, height, factor, picture, out_w, out_h);
+    const int64_t           t0  = esp_timer_get_time();
+    const dbp_raw8_frame_t* raw = dbp_raw8_lookup(data);
+    if (raw != NULL && raw->width == width && raw->height == height) {
+        present8(raw, factor, picture, out_w, out_h);
+    } else {
+        convert((const uint8_t*)data, pitch, width, height, factor, picture, out_w, out_h);
+    }
     stats.draw_us += (uint64_t)(esp_timer_get_time() - t0);
     tpk_display_present_async(picture);
     stats.drawn++;

@@ -7,6 +7,8 @@
 #   tlb65536  - the patched tree, 64K TLB slots (what the badge uses)
 #   tlb256    - the patched tree, 256 slots, so pages push each other out
 #   tlb64     - the patched tree, 64 slots (the smallest), even more so
+#   raw8      - as tlb65536, with the 8-bit picture path on (dbp_raw8.h):
+#               the harness turns its frames back into XRGB8888 to hash them
 # and runs the games in run_tests.sh with each: the frame hashes must match.
 # The patched builds use the badge's source list: without midi.cpp,
 # nukedsc55.cpp and voodoo.cpp, with the stubs from components/dosbox/patch/.
@@ -21,11 +23,11 @@ PATCH    ?= $(abspath ../components/dosbox/patch/dbp_patch.cmake)
 OUT      ?= $(or $(TMPDIR),/tmp)/dbp-hosttest
 CMAKE    ?= cmake
 
-BUILDS := upstream tlb65536 tlb256 tlb64
+BUILDS := upstream tlb65536 tlb256 tlb64 raw8
 
 PATCHDIR := $(dir $(PATCH))
 BADGE := EXCLUDE="src/gui/midi.cpp src/hardware/nukedsc55.cpp src/hardware/voodoo.cpp" \
-	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp"
+	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp $(PATCHDIR)../port/dbp_raw8.cpp"
 
 .PHONY: all tree $(BUILDS) test clean
 
@@ -40,6 +42,9 @@ upstream:
 
 tlb65536 tlb256 tlb64: tlb%: tree
 	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS=-DDBP_TLB_SLOTS=$* $(BADGE)
+
+raw8: tree
+	$(MAKE) -f core.mk TREE=$(OUT)/tree BUILD=$(OUT)/$@ DEFS="-DDBP_TLB_SLOTS=65536 -DHARNESS_RAW8" $(BADGE)
 
 test: all
 	OUT=$(OUT) ./run_tests.sh

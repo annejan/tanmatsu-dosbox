@@ -55,3 +55,12 @@ path = "components/dosbox/dosbox-pure/**"
 precedence = "closest"
 SPDX-FileCopyrightText = ["2020-2026 Bernhard Schelling", "2002-2021 The DOSBox Team"]
 SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# ESP-IDF v6.0.2's PPA driver, with L8 blend input added by the Descent port
+# (components/esp_driver_ppa/src/ppa_blend.c). Its sources carry their own
+# SPDX headers.
+[[annotations]]
+path = "components/esp_driver_ppa/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2023-2026 Espressif Systems (Shanghai) CO LTD"
+SPDX-License-Identifier = "Apache-2.0"

@@ -23,6 +23,10 @@
 // gettimeofday(): CMOS clock, BIOS tick count, file dates) are fixed in
 // harness_time.c, so two runs see the same date.
 
+#ifdef HARNESS_RAW8
+#include "../components/dosbox/patch/dbp_raw8.h"
+#endif
+
 #include <dirent.h>
 #include <errno.h>
 #include <ftw.h>
@@ -78,6 +82,9 @@ bool held[RETROK_LAST];
 unsigned frame;
 
 uint64_t frame_hash;
+#ifdef HARNESS_RAW8
+unsigned raw8_frames; // frames that came as 8-bit
+#endif
 unsigned frame_w, frame_h;
 bool frame_new;
 uint64_t audio_hash = 1469598103934665603ull;
@@ -149,6 +156,28 @@ void video_refresh(const void *data, unsigned width, unsigned height, size_t pit
     h = fnv1a(h, &width, sizeof(width));
     h = fnv1a(h, &height, sizeof(height));
     last_pixels.resize((size_t)width * height);
+#ifdef HARNESS_RAW8
+    // An 8-bit frame: through its table, as the badge's PPA does.
+    if (const dbp_raw8_frame_t *f = dbp_raw8_lookup(data)) {
+        if (f->width != width || f->height != height) {
+            fprintf(stderr, "raw8 frame %ux%u for a %ux%u picture\n", f->width, f->height, width, height);
+            exit(1);
+        }
+        raw8_frames++;
+        for (unsigned y = 0; y < height; y++) {
+            const uint8_t *row = f->pixels + (size_t)y * f->pitch;
+            uint32_t *dst = &last_pixels[(size_t)y * width];
+            for (unsigned x = 0; x < width; x++) dst[x] = f->clut[row[x]] & 0xFFFFFFu;
+            h = fnv1a(h, dst, width * 4);
+        }
+        last_w = width;
+        last_h = height;
+        frame_hash = h;
+        frame_w = width;
+        frame_h = height;
+        return;
+    }
+#endif
     for (unsigned y = 0; y < height; y++) {
         const uint32_t *row = (const uint32_t *)((const uint8_t *)data + y * pitch);
         uint32_t *dst = &last_pixels[(size_t)y * width];
@@ -368,6 +397,9 @@ int main(int argc, char **argv) {
     retro_set_audio_sample_batch(audio_batch);
     retro_set_input_poll(input_poll);
     retro_set_input_state(input_state);
+#ifdef HARNESS_RAW8
+    dbp_raw8_enabled = true;
+#endif
     retro_init();
 
     struct retro_game_info info = {};
@@ -405,6 +437,9 @@ int main(int argc, char **argv) {
     fprintf(stderr, "%u frames in %.2f s (%.1f frames/s, %.2f ms/frame)\n", frames, secs, frames / secs,
             secs * 1000.0 / frames);
     fprintf(stderr, "emulation thread: %.2f s of CPU (%.3f ms/frame)\n", emu, emu * 1000.0 / frames);
+#ifdef HARNESS_RAW8
+    fprintf(stderr, "raw8: %u frames came as 8-bit\n", raw8_frames);
+#endif
     fprintf(stderr, "paging on in %u of %u frames\n", paging_frames, frames);
     if (&dbp_tlb_claims && &dbp_tlb_evictions)
         fprintf(stderr, "tlb: %u claims, %u evictions\n", dbp_tlb_claims, dbp_tlb_evictions);

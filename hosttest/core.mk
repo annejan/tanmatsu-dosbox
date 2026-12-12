@@ -35,7 +35,7 @@ $(BUILD)/extra/%.o: %.cpp
 
 $(BUILD)/harness.o: harness.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) -O2 -std=gnu++17 -Wall -I$(TREE)/libretro-common/include -MMD -MP -c $< -o $@
+	$(CXX) -O2 -std=gnu++17 -Wall -I$(TREE)/libretro-common/include $(DEFS) -MMD -MP -c $< -o $@
 
 $(BUILD)/harness_time.o: harness_time.c
 	@mkdir -p $(dir $@)
