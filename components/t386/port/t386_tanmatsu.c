@@ -118,7 +118,7 @@ static PC*            pc;
 static uint16_t*      fb;
 static atomic_bool    stop_flag;
 static atomic_bool    cpu_done;
-static atomic_uint_fast64_t busy_cycles;
+static atomic_uint_fast64_t busy_cycles;  // (64-bit atomics take a lock: fine once per step)
 
 // A triple fault: the PC resets, as a board does (tab5_386.ino:1472).
 static void t386_on_shutdown(void) {
@@ -287,7 +287,9 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
     atomic_store(&stop_flag, false);
     atomic_store(&cpu_done, false);
     atomic_store(&busy_cycles, 0);
-    xTaskCreatePinnedToCore(cpu_task, "t386", 16384, NULL, 5, NULL, 1);
+    // Priority 2: under the SD log's writer (3) and the panel's present task
+    // (8), which share core 1 and would starve behind a PC that never waits.
+    xTaskCreatePinnedToCore(cpu_task, "t386", 16384, NULL, 2, NULL, 1);
 
     const int64_t start = esp_timer_get_time();
     int64_t       last_stat = start, next_frame = start, next_mix = start;
@@ -354,8 +356,10 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
         vTaskDelay(1);
     }
     atomic_store(&stop_flag, true);
-    while (!atomic_load(&cpu_done)) {
+    // The caller restarts into the launcher next, which ends the PC's task
+    // too: wait for it a short while only.
+    for (int i = 0; i < 200 && !atomic_load(&cpu_done); i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    ESP_LOGI(TAG, "stopped");
+    ESP_LOGI(TAG, "stopped%s", atomic_load(&cpu_done) ? "" : " (the PC's task did not)");
 }
