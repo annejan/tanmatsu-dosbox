@@ -3,14 +3,24 @@
 #
 # The start of the app: the badge, the SD card, the log and the game list.
 # DOSBox itself is the dosbox component.
+set(main_srcs "main.c" "jitspike.c")
+set(main_dosbox dosbox)
+set(main_priv_inc "")
+if(T386_ONLY)
+	list(APPEND main_srcs "t386_only.c")
+	set(main_dosbox "")
+	set(main_priv_inc "../components/dosbox/port")
+endif()
 idf_component_register(
 	SRCS
-		"main.c"
-		"jitspike.c"
+		${main_srcs}
+	PRIV_INCLUDE_DIRS
+		${main_priv_inc}
 	PRIV_REQUIRES
 		badge-bsp
 		pax-gfx
-		dosbox
+		${main_dosbox}
+		t386
 		tpk_sdlog
 		tpk_crashlog
 		esp_app_format

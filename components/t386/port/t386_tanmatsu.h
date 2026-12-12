@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// tiny386 with tab5-pc's translator, the second engine: a PC with SeaBIOS
+// that boots a disk image from the SD card.
+#pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Run the PC the ini file describes (tiny386's own keys: [pc] hda, bios,
+// vga_bios, mem_size ...; [cpu] gen, fpu) until `seconds` have passed (0:
+// until it powers off). keys: a key script, lines of "<seconds> <key>
+// [down|up]" or "<seconds> shot" (a screenshot in the ini's folder); may be
+// NULL.
+void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys);
+
+#ifdef __cplusplus
+}
+#endif

@@ -9,4 +9,9 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 if(DOSBOX_RELEASE)
     idf_build_set_property(COMPILE_DEFINITIONS "DOSBOX_RELEASE" APPEND)
 endif()
+# T386_ONLY=1: a build without DOSBox Pure, for measuring the second engine
+# while both together are over the app size limit
+if(T386_ONLY)
+    set(EXCLUDE_COMPONENTS dosbox)
+endif()
 project(application)

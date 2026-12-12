@@ -31,6 +31,7 @@
 #include "sdkconfig.h"
 #include "tpk_crashlog.h"
 #include "tpk_sdlog.h"
+#include "t386_tanmatsu.h"
 
 static char const TAG[] = "main";
 
@@ -537,6 +538,17 @@ void app_main(void) {
             fclose(f);
             remove(DBP_GAMES_DIR "/autorun-done.txt");
             rename(DBP_GAMES_DIR "/autorun.txt", DBP_GAMES_DIR "/autorun-done.txt");
+            if (strncmp(name, "!t386 ", 6) == 0) {
+                // "!t386 <ini under /sd/dosbox>": the second engine
+                static char ini[DBP_PATH_MAX + 16];
+                snprintf(ini, sizeof(ini), DBP_GAMES_DIR "/%s", name + 6);
+                screen_free();
+                tpk_sdlog_flush();
+                t386_tanmatsu_run(ini, seconds, keys);
+                tpk_sdlog_flush();
+                vTaskDelay(pdMS_TO_TICKS(500));
+                leave();
+            }
             if (strcmp(name, "!jitspike") == 0) {
                 extern void jitspike_run(void);
                 jitspike_run();

@@ -74,3 +74,9 @@ CONFIG_COMPILER_CXX_RTTI=y
 # back to the launcher. The stall detector runs in debug builds only.
 CONFIG_TPK_AUDIO_SAMPLE_RATE=32000
 CONFIG_TPK_CRASHLOG=y
+
+# newlib, not picolibc: tab5-pc's translator (components/t386) keeps a host
+# pointer in tp while translated code runs and after it. picolibc keeps errno
+# and stdin/stdout/stderr at tp (esp_libc/src/picolibc/errno.c,
+# picolibc_init.c); newlib finds them through the task's control block.
+CONFIG_LIBC_NEWLIB=y
