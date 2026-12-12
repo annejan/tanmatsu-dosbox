@@ -14,10 +14,13 @@
 // factor first: tpk_display only scales up.
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../patch/dbp_raw8.h"
 #include "dbp_frontend.h"
+#include "dbp_tanmatsu.h"
 #include "driver/ppa.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -290,6 +293,45 @@ static void present8(const dbp_raw8_frame_t* f, unsigned factor, uint16_t* pictu
     convert8(f->pixels, f->pitch, factor, picture, out_w, out_h);
 }
 
+// ---- screenshots (debug builds, key script "shot") ----
+
+static bool     shot_wanted = false;
+static unsigned shot_count  = 0;
+
+void dbp_video_request_shot(void) {
+    shot_wanted = true;
+}
+
+// The frame as DOS made it, as binary PPM: 8-bit frames through their colour
+// table, the others as XRGB8888.
+static void write_shot(const void* data, unsigned width, unsigned height, size_t pitch) {
+    char path[64];
+    snprintf(path, sizeof(path), DBP_GAMES_DIR "/shot-%02u.ppm", shot_count++);
+    const dbp_raw8_frame_t* raw = dbp_raw8_lookup(data);
+    const bool              is8 = raw != NULL && raw->width == width && raw->height == height;
+    uint8_t*                row = (uint8_t*)malloc(width * 3);
+    FILE*                   f   = row != NULL ? fopen(path, "wb") : NULL;
+    if (f == NULL) {
+        ESP_LOGW(TAG, "Screenshot: cannot write %s", path);
+        free(row);
+        return;
+    }
+    fprintf(f, "P6\n%u %u\n255\n", width, height);
+    for (unsigned y = 0; y < height; y++) {
+        for (unsigned x = 0; x < width; x++) {
+            const uint32_t c = is8 ? raw->clut[raw->pixels[y * raw->pitch + x]]
+                                   : ((const uint32_t*)((const uint8_t*)data + y * pitch))[x];
+            row[x * 3 + 0]   = (uint8_t)(c >> 16);
+            row[x * 3 + 1]   = (uint8_t)(c >> 8);
+            row[x * 3 + 2]   = (uint8_t)c;
+        }
+        fwrite(row, 1, width * 3, f);
+    }
+    fclose(f);
+    free(row);
+    ESP_LOGI(TAG, "Screenshot: %s, %ux%u%s", path, width, height, is8 ? " (8-bit)" : "");
+}
+
 void dbp_video_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
     if (data == NULL) {
         stats.dupes++;  // no new frame: the panel keeps the last one
@@ -297,6 +339,10 @@ void dbp_video_refresh(const void* data, unsigned width, unsigned height, size_t
     }
     stats.width  = width;
     stats.height = height;
+    if (shot_wanted && width != 0 && height != 0) {
+        shot_wanted = false;
+        write_shot(data, width, height, pitch);
+    }
     if (!video_ok || !want_draw || width == 0 || height == 0) {
         stats.skipped++;
         return;

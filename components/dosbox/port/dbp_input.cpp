@@ -331,7 +331,8 @@ static void handle_event(const bsp_input_event_t* event);
 
 // ---- key script (debug builds, unattended runs) ----
 // Lines of "<seconds> <key> [down|up]", times from the first poll; without
-// down or up the key is tapped (up 0.1 s later). For runs without a human:
+// down or up the key is tapped (up 0.1 s later). "<seconds> shot" writes a
+// screenshot of the next frame. For runs without a human:
 // main.c passes what follows the second line of /sd/dosbox/autorun.txt.
 
 struct script_event_t {
@@ -339,6 +340,9 @@ struct script_event_t {
     uint16_t key;
     bool     down;
 };
+
+// Not a key: "shot" writes a screenshot (dbp_video_request_shot).
+static const uint16_t SCRIPT_SHOT = 0xFFFF;
 
 static std::vector<script_event_t> script;
 static size_t                      script_next  = 0;
@@ -386,13 +390,15 @@ void dbp_input_set_script(const char* text) {
         if (got < 2) {
             continue;
         }
-        const uint16_t key = script_key(name);
+        const uint16_t key = strcasecmp(name, "shot") == 0 ? SCRIPT_SHOT : script_key(name);
         if (key == 0) {
             ESP_LOGW(TAG, "Key script: no key \"%s\"", name);
             continue;
         }
         const int64_t at = (int64_t)(seconds * 1e6f);
-        if (got == 3 && strcasecmp(how, "up") == 0) {
+        if (key == SCRIPT_SHOT) {
+            script.push_back({at, key, true});
+        } else if (got == 3 && strcasecmp(how, "up") == 0) {
             script.push_back({at, key, false});
         } else if (got == 3 && strcasecmp(how, "down") == 0) {
             script.push_back({at, key, true});
@@ -416,7 +422,9 @@ static void script_poll(void) {
     }
     while (script_next < script.size() && now - script_start >= script[script_next].at_us) {
         const script_event_t& e = script[script_next++];
-        if (e.down) {
+        if (e.key == SCRIPT_SHOT) {
+            dbp_video_request_shot();
+        } else if (e.down) {
             key_down(e.key);
         } else {
             key_up(e.key);

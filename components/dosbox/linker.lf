@@ -17,7 +17,8 @@
 # bytes), the lazy flags (flags), the decoder state (core_normal), the guest
 # memory block (memory), the FPU (fpu), the PIC event queue (pic, 8 KB) and
 # the timer (timer). Measured in the map file of the first build: together
-# about 9 KB. A name here is the name of a source file without its ending,
+# about 9 KB. And the TLB's direct read and write pointers (dbp_tlb_hot,
+# 32 KB), loaded for every guest memory access. A name here is the name of a source file without its ending,
 # for that one file.
 
 [scheme:dbp_extram_bss]
@@ -35,6 +36,7 @@ entries:
         dbp_options (default)
         dbp_tanmatsu (default)
         dbp_video (default)
+        dbp_tlb_hot (default)
         cpu (default)
         flags (default)
         core_normal (default)

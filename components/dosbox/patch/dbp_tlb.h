@@ -82,6 +82,14 @@ enum : Bit32u { DBP_TLB_NOPAGE = 0xFFFFFFFFu };
 
 extern DBP_TLBSlot dbp_tlb_slots[DBP_TLB_SLOTS];
 extern DBP_TLBSlot dbp_tlb_low[DBP_TLB_LOW_PAGES ? DBP_TLB_LOW_PAGES : 1];
+// The direct slots' read and write pointers, the fields used on every guest
+// memory access, are kept apart from dbp_tlb_low (whose read and write stay
+// unused): 4 bytes a page, so that the build can keep them in internal RAM
+// (16 KB each for 16 MB; the badge build profile had 19% of the emulation
+// thread on the load of a direct slot in PSRAM). Defined in
+// port/dbp_tlb_hot.cpp, which needs none of the core's headers.
+extern HostPt dbp_tlb_low_read[DBP_TLB_LOW_PAGES ? DBP_TLB_LOW_PAGES : 1];
+extern HostPt dbp_tlb_low_write[DBP_TLB_LOW_PAGES ? DBP_TLB_LOW_PAGES : 1];
 // Upstream's init_page_handler (paging.cpp), made global by the patch: it is
 // the handler of every page that is not in the TLB.
 extern PageHandler *dbp_tlb_init_handler;
@@ -105,7 +113,11 @@ static INLINE DBP_TLBSlot &DBP_TLB_Slot(Bitu page) {
 // the init handler).
 static inline void DBP_TLB_Flush(void) {
     for (Bitu i = 0; i < DBP_TLB_SLOTS; i++) dbp_tlb_slots[i].tag = DBP_TLB_NOPAGE;
-    if (DBP_TLB_LOW_PAGES) memset(dbp_tlb_low, 0, sizeof(dbp_tlb_low));
+    if (DBP_TLB_LOW_PAGES) {
+        memset(dbp_tlb_low, 0, sizeof(dbp_tlb_low));
+        memset(dbp_tlb_low_read, 0, sizeof(dbp_tlb_low_read));
+        memset(dbp_tlb_low_write, 0, sizeof(dbp_tlb_low_write));
+    }
 }
 
 // Give the slot to a page, in the init state.
@@ -128,19 +140,30 @@ template <> struct DBP_TLBDefault<PageHandler *> {
     static INLINE PageHandler *low(PageHandler *v) { return v ? v : dbp_tlb_init_handler; }
 };
 
+// The field of a direct slot: read and write from their own arrays.
+template <typename T, T DBP_TLBSlot::*M> struct DBP_TLBLow {
+    static INLINE T &at(Bitu page) { return dbp_tlb_low[page].*M; }
+};
+template <> struct DBP_TLBLow<HostPt, &DBP_TLBSlot::read> {
+    static INLINE HostPt &at(Bitu page) { return dbp_tlb_low_read[page]; }
+};
+template <> struct DBP_TLBLow<HostPt, &DBP_TLBSlot::write> {
+    static INLINE HostPt &at(Bitu page) { return dbp_tlb_low_write[page]; }
+};
+
 // What paging.tlb.<field>[page] gives: reads and writes one field of the
 // page's slot. CLAIM is true only for phys_page (see the rules above).
 template <typename T, T DBP_TLBSlot::*M, bool CLAIM> struct DBP_TLBRef {
     Bitu page;
 
     INLINE operator T() const {
-        if (GCC_LIKELY(page < (Bitu)DBP_TLB_LOW_PAGES)) return DBP_TLBDefault<T>::low(dbp_tlb_low[page].*M);
+        if (GCC_LIKELY(page < (Bitu)DBP_TLB_LOW_PAGES)) return DBP_TLBDefault<T>::low(DBP_TLBLow<T, M>::at(page));
         const DBP_TLBSlot &s = DBP_TLB_Slot(page);
         return (s.tag == (Bit32u)page) ? s.*M : DBP_TLBDefault<T>::get();
     }
     INLINE const DBP_TLBRef &operator=(T v) const {
         if (GCC_LIKELY(page < (Bitu)DBP_TLB_LOW_PAGES)) {
-            dbp_tlb_low[page].*M = v;
+            DBP_TLBLow<T, M>::at(page) = v;
             return *this;
         }
         DBP_TLBSlot &s = DBP_TLB_Slot(page);

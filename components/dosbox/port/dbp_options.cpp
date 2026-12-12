@@ -67,9 +67,30 @@ static const dbp_option_t options[] = {
     {"dosbox_pure_aspect_correction", "false"},
 };
 
+// Debug builds, unattended runs: values that take the place of the table's
+// ("opt <key>=<value>" lines in autorun.txt), for A/B runs without a rebuild.
+static char overrides[8][2][48];
+static int  override_count = 0;
+
+void dbp_option_override(const char* key, const char* value) {
+    if (override_count >= 8) {
+        ESP_LOGW(TAG, "Too many overrides: %s ignored", key);
+        return;
+    }
+    strlcpy(overrides[override_count][0], key, sizeof(overrides[0][0]));
+    strlcpy(overrides[override_count][1], value, sizeof(overrides[0][1]));
+    override_count++;
+    ESP_LOGI(TAG, "Override: %s = %s", key, value);
+}
+
 const char* dbp_option_value(const char* key) {
     if (key == NULL) {
         return NULL;
+    }
+    for (int i = 0; i < override_count; i++) {
+        if (strcmp(overrides[i][0], key) == 0) {
+            return overrides[i][1];
+        }
     }
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         if (strcmp(options[i].key, key) == 0) {

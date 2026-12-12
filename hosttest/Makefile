@@ -27,7 +27,7 @@ BUILDS := upstream tlb65536 tlb256 tlb64 raw8
 
 PATCHDIR := $(dir $(PATCH))
 BADGE := EXCLUDE="src/gui/midi.cpp src/hardware/nukedsc55.cpp src/hardware/voodoo.cpp" \
-	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp $(PATCHDIR)../port/dbp_raw8.cpp"
+	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp $(PATCHDIR)../port/dbp_raw8.cpp $(PATCHDIR)../port/dbp_tlb_hot.cpp"
 
 .PHONY: all tree $(BUILDS) test clean
 

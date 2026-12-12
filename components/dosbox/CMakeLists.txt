@@ -57,6 +57,7 @@ set(port_srcs
     port/dbp_input.cpp
     port/dbp_options.cpp
     port/dbp_raw8.cpp
+    port/dbp_tlb_hot.cpp
     port/dbp_tanmatsu.cpp
     port/dbp_video.cpp
 )

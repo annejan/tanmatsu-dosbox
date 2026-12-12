@@ -33,9 +33,14 @@ void dbp_tanmatsu_auto_leave(uint32_t seconds);
 
 /// Debug builds: keys to press by themselves, "<seconds> <key> [down|up]" a
 /// line, seconds from the first frame (keys: enter, space, esc, up, down,
-/// left, right, ctrl, alt, shift, tab, backspace, a-z, 0-9, f1-f12). Call
+/// left, right, ctrl, alt, shift, tab, backspace, a-z, 0-9, f1-f12; "shot"
+/// writes a screenshot, DBP_GAMES_DIR/shot-NN.ppm). Call
 /// before dbp_tanmatsu_run().
 void dbp_tanmatsu_key_script(const char* script);
+
+/// Debug builds: a core option value in place of the built-in one, for A/B
+/// runs (autorun.txt "opt <key>=<value>" lines). Call before dbp_tanmatsu_run().
+void dbp_tanmatsu_option(const char* key, const char* value);
 
 /// Run DOSBox Pure on `content`: a full path to a game folder, a .zip or
 /// .dosz, an .exe/.com/.bat, a disc image, or NULL for a DOS prompt with the

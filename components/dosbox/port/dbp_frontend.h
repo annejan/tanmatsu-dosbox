@@ -25,6 +25,8 @@
 
 /// The value of a core option, or NULL for one we leave at the core's default.
 const char* dbp_option_value(const char* key);
+/// Debug builds: a value in place of the table's, for this run.
+void dbp_option_override(const char* key, const char* value);
 
 /// Log the whole table once, so a log says what the run used.
 void dbp_options_log(void);
@@ -57,6 +59,9 @@ bool dbp_video_drew_last(void);
 
 /// libretro video_refresh.
 void dbp_video_refresh(const void* data, unsigned width, unsigned height, size_t pitch);
+/// Debug builds: write the next frame DOS gives, at its own size, to
+/// DBP_GAMES_DIR/shot-NN.ppm (the key script's "shot"). From the frontend task.
+void dbp_video_request_shot(void);
 
 typedef struct {
     uint32_t drawn;     ///< pictures converted and presented

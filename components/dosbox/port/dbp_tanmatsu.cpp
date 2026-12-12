@@ -110,6 +110,10 @@ void dbp_tanmatsu_key_script(const char* script) {
     dbp_input_set_script(script);
 }
 
+void dbp_tanmatsu_option(const char* key, const char* value) {
+    dbp_option_override(key, value);
+}
+
 [[noreturn]] static void restart_to_launcher(void) {
     bsp_device_restart_to_launcher();
     for (;;) {

@@ -514,7 +514,8 @@ void app_main(void) {
     // /sd/dosbox, may end in #PROGRAM.EXE inside a zip; "-" for the DOS
     // prompt) and, on the next line, the seconds before leaving by itself.
     // Any further lines are keys to press: "<seconds> <key> [down|up]"
-    // (dbp_tanmatsu_key_script()). It is renamed first, so a crash does not
+    // (dbp_tanmatsu_key_script()), or core options for this run:
+    // "opt <key>=<value>". It is renamed first, so a crash does not
     // start it again.
     {
         FILE* f = fopen(DBP_GAMES_DIR "/autorun.txt", "r");
@@ -549,6 +550,20 @@ void app_main(void) {
                 tpk_sdlog_flush();
                 dbp_tanmatsu_auto_leave(seconds);
                 dbp_tanmatsu_key_script(keys);
+                // "opt <key>=<value>" lines: core options for this run.
+                for (char* line = keys; line != NULL && *line != '\0';) {
+                    char* end = strchr(line, '\n');
+                    if (end != NULL) {
+                        *end = '\0';
+                    }
+                    line[strcspn(line, "\r")] = '\0';
+                    char* eq = strchr(line, '=');
+                    if (strncmp(line, "opt ", 4) == 0 && eq != NULL) {
+                        *eq = '\0';
+                        dbp_tanmatsu_option(line + 4, eq + 1);
+                    }
+                    line = end != NULL ? end + 1 : NULL;
+                }
                 xQueueReset(queue);
                 dbp_tanmatsu_run(auto_content, queue);
             }
