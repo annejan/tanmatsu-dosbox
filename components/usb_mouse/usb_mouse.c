@@ -36,12 +36,16 @@ static void usb_mouse_task(void* arg) {
     }
     ESP_LOGI(TAG, "USB HID host started");
     started = true;
+    // A device that is in at the start connects now: its CONNECTED and
+    // VID:PID lines are INFO. After that, INFO is a line for every report.
+    vTaskDelay(pdMS_TO_TICKS(20000));
+    esp_log_level_set("BADGE_HID_HOST", ESP_LOG_WARN);
     vTaskDelete(NULL);
 }
 
 void usb_mouse_start(void) {
-    // badge_hid logs every report.
-    esp_log_level_set("BADGE_HID_HOST", ESP_LOG_WARN);
+    // badge_hid logs every report at INFO: WARN from 20 s after the host
+    // starts (usb_mouse_task).
     esp_log_level_set("BADGE_HID_DRIVER", ESP_LOG_ERROR);
     xTaskCreatePinnedToCore(usb_mouse_task, "usb-mouse", 4096, NULL, 4, NULL, 0);
 }

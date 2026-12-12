@@ -209,6 +209,19 @@ static void DBP_Raw8_Line(const void * src) {
 #include "dbp_raw8.h" // DBP_RAW8 (dbp_patch.cmake)
 ]==])
 
+    # Out of PSRAM (Quake with 16 MB of DOS RAM): realloc returns NULL and the
+    # memset after it wrote to address 0 (store access fault, 2026-12-12).
+    # Now the frame is skipped: GFX_StartUpdate returns false, as in boot.
+    _dbp_edit(no-oom-crash dosbox_pure_libretro.cpp
+[==[		if (buf.cap < w * h * 4) buf.video = (Bit32u*)realloc(buf.video, (buf.cap = w * h * 4));
+]==]
+[==[		if (buf.cap < w * h * 4) { // DBP: no crash out of memory (dbp_patch.cmake)
+			Bit32u* grown = (Bit32u*)realloc(buf.video, w * h * 4);
+			if (!grown) return false;
+			buf.video = grown; buf.cap = w * h * 4;
+		}
+]==])
+
     _dbp_edit(no-chd include/config.h
 [==[#define C_DBP_SUPPORT_CDROM_CHD_IMAGE
 ]==]
