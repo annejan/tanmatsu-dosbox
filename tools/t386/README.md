@@ -24,8 +24,10 @@ on a desktop.
 
     T=components/t386/tiny386
     cc -O2 -w -I $T -DI386_ENABLE_FPU -DUSE_FMOPL -o hostrun tools/t386/hostrun.c \
-       $T/{ini,i8259,i8254,ide,vga,vgafont,i8042,misc,adlib,ne2000,i8257,sb16,pcspk,fmopl,pc,pci,i386,fpu}.c -lm
+       $T/{ini,i8259,i8254,ide,vga,vgafont,i8042,misc,adlib,ne2000,i8257,sb16,pcspk,fmopl,pc,pci,i386,fpu}.c -lm \
+       -Wl,--wrap=adlib_write
     ./hostrun host.ini 20 keys.txt shots/
+    T386_WAV=out.wav ./hostrun host.ini 40 keys.txt shots/   # the sound too
 
 `mkdisks.py` makes the second disk, `hdb.img` (1.5 MB, FAT12), which holds
 `RUN.BAT`. `--hda` also rewrites `FDAUTO.BAT` on `hda.img`, once, so that

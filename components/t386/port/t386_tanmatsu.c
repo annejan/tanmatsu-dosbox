@@ -122,6 +122,7 @@ static atomic_bool    stop_flag;
 static atomic_bool    cpu_done;
 static atomic_uint_fast64_t busy_cycles;  // (64-bit atomics take a lock: fine once per step)
 static atomic_uint irq0_raised, irq0_taken, pc_steps;  // the timer counted (see __wrap_i8259_set_irq)
+static atomic_uint opl_writes;                          // AdLib register writes (__wrap_adlib_write)
 
 // A triple fault: the PC resets, as a board does (tab5_386.ino:1472).
 static void t386_on_shutdown(void) {
@@ -387,6 +388,9 @@ static void next_mixer_frame(void) {
 }
 
 static atomic_bool sound_stop, sound_done;
+static int16_t*    capture;      // capture_frames stereo frames, or NULL
+static uint32_t    capture_frames, capture_at;
+static int64_t     capture_start_us;
 
 static void sound_task(void* arg) {
     (void)arg;
@@ -401,6 +405,11 @@ static void sound_task(void* arg) {
             out[2 * i]     = (int16_t)(prev_l + (((cur_l - prev_l) * f) >> 16));
             out[2 * i + 1] = (int16_t)(prev_r + (((cur_r - prev_r) * f) >> 16));
             mix_frac += mix_step;
+        }
+        if (capture != NULL && capture_at < capture_frames && esp_timer_get_time() >= capture_start_us) {
+            uint32_t n = capture_frames - capture_at < OUT_CHUNK ? capture_frames - capture_at : OUT_CHUNK;
+            memcpy(capture + 2 * capture_at, out, n * 4);
+            capture_at += n;
         }
         tpk_audio_ring_write(out, OUT_CHUNK);
     }
@@ -426,6 +435,13 @@ void __wrap_i8259_set_irq(void* s, int irq, int level) {
     }
     __real_i8259_set_irq(s, irq, level);
 }
+void __real_adlib_write(void* opaque, uint32_t nport, uint32_t val);
+void __wrap_adlib_write(void* opaque, uint32_t nport, uint32_t val) {
+    if (nport & 1) {
+        atomic_fetch_add_explicit(&opl_writes, 1, memory_order_relaxed);
+    }
+    __real_adlib_write(opaque, nport, val);
+}
 int __wrap_i8259_read_irq(void* s) {
     int vector = __real_i8259_read_irq(s);
     if (vector == 8) {
@@ -434,11 +450,18 @@ int __wrap_i8259_read_irq(void* s) {
     return vector;
 }
 
-// The badge's own ini keys, then tiny386's: [t386] pit_drop_missed = 0|1.
+// [t386] capture = <s>: 10 s of what goes to the codec, from <s> seconds
+// on, into the ini's folder as capture.raw (stereo s16 at the codec's rate).
+static unsigned capture_from_s;
+
+// The badge's own ini keys, then tiny386's: [t386] pit_drop_missed = 0|1,
+// capture = <s>.
 static int conf_ini(void* user, const char* section, const char* name, const char* value) {
     if (strcmp(section, "t386") == 0) {
         if (strcmp(name, "pit_drop_missed") == 0) {
             pit_drop_missed = atoi(value);
+        } else if (strcmp(name, "capture") == 0) {
+            capture_from_s = (unsigned)atoi(value);
         }
         return 1;
     }
@@ -512,6 +535,13 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
         uint32_t rate = tpk_audio_ring_measure_rate();
         mix_step      = (uint32_t)(((uint64_t)MIX_RATE << 16) / rate);
         ESP_LOGI(TAG, "sound: %d Hz to the codec's %u Hz", MIX_RATE, (unsigned)rate);
+        if (capture_from_s != 0) {
+            capture_frames   = rate * 10;
+            capture          = heap_caps_malloc((size_t)capture_frames * 4, MALLOC_CAP_SPIRAM);
+            capture_at       = 0;
+            capture_start_us = esp_timer_get_time() + (int64_t)capture_from_s * 1000000;
+            ESP_LOGI(TAG, "capture: 10 s from %u s on, %s", capture_from_s, capture ? "" : "no memory");
+        }
     } else {
         ESP_LOGE(TAG, "no sound: the audio task did not start");
     }
@@ -536,7 +566,7 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     int64_t       last_stat = start, next_frame = start, next_mix = start;
     long          last_insns = cpui386_get_cycle(pc->cpu);
     uint32_t      last_dropped = pit_dropped, last_underruns = 0, last_consumed = 0;
-    unsigned      last_raised = 0, last_taken = 0, last_steps = 0;
+    unsigned      last_raised = 0, last_taken = 0, last_steps = 0, last_opl = 0;
     uint64_t      last_busy  = 0;
     uint32_t      last_hash  = 0;
     unsigned      frames = 0, shots = 0;
@@ -620,9 +650,11 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
                      (unsigned)(underruns - last_underruns), (unsigned)(sound_on ? tpk_audio_ring_level() : 0));
             last_dropped = pit_dropped, last_underruns = underruns, last_consumed = consumed;
             unsigned raised = atomic_load(&irq0_raised), taken = atomic_load(&irq0_taken), steps = atomic_load(&pc_steps);
-            ESP_LOGI(TAG, "irq0: %.0f/s raised, %.0f/s taken; %.0f steps/s", (raised - last_raised) / dt,
-                     (taken - last_taken) / dt, (steps - last_steps) / dt);
-            last_raised = raised, last_taken = taken, last_steps = steps;
+            unsigned opl    = atomic_load(&opl_writes);
+            ESP_LOGI(TAG, "irq0: %.0f/s raised, %.0f/s taken; %.0f steps/s; %.0f AdLib writes/s",
+                     (raised - last_raised) / dt, (taken - last_taken) / dt, (steps - last_steps) / dt,
+                     (opl - last_opl) / dt);
+            last_raised = raised, last_taken = taken, last_steps = steps, last_opl = opl;
             last_insns = insns, last_busy = busy, last_stat = now, frames = 0;
         }
         vTaskDelay(1);
@@ -635,4 +667,14 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     ESP_LOGI(TAG, "stopped%s", atomic_load(&cpu_done) ? "" : " (the PC's task did not)");
+    if (capture != NULL && capture_at == capture_frames) {
+        char path[128];
+        snprintf(path, sizeof(path), "%s/capture.raw", dir);
+        FILE* f = fopen(path, "wb");
+        if (f != NULL) {
+            fwrite(capture, 4, capture_frames, f);
+            fclose(f);
+            ESP_LOGI(TAG, "capture: %s, %u frames at %u Hz", path, (unsigned)capture_frames, (unsigned)tpk_audio_ring_rate());
+        }
+    }
 }

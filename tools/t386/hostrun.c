@@ -6,6 +6,9 @@
 // Headless tiny386 for testing disk images and key scripts on the PC:
 // hostrun <ini> <seconds> <keyscript> <outdir>. Key script lines as on the
 // badge: "<s> <key> [down|up]" or "<s> shot". Screenshots are PPM files.
+// With T386_WAV=<file>, the mixer's sound (44.1 kHz stereo, in real time)
+// goes to a WAV file. Built with -Wl,--wrap=adlib_write, it counts the
+// AdLib register writes a second, to compare with the badge.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +33,20 @@ int load_rom(void* phys_mem, const char* file, uword addr, int backward) {
     fread((char*)phys_mem + (backward ? addr - len : addr), 1, len, fp);
     fclose(fp);
     return len;
+}
+static long opl_writes;
+void __real_adlib_write(void* opaque, uint32_t nport, uint32_t val);
+void __wrap_adlib_write(void* opaque, uint32_t nport, uint32_t val) {
+    if (nport & 1) opl_writes++;
+    __real_adlib_write(opaque, nport, val);
+}
+static void wav_header(FILE* f, uint32_t frames) {
+    uint32_t data = frames * 4, riff = 36 + data, fmt = 16, rate = 44100, bps = 44100 * 4;
+    uint16_t pcm = 1, ch = 2, align = 4, bits = 16;
+    fseek(f, 0, SEEK_SET);
+    fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fmt, 4, 1, f);
+    fwrite(&pcm, 2, 1, f); fwrite(&ch, 2, 1, f); fwrite(&rate, 4, 1, f); fwrite(&bps, 4, 1, f);
+    fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f); fwrite("data", 1, 4, f); fwrite(&data, 4, 1, f);
 }
 static int pw, ph;
 static void redraw(void* o, int x, int y, int w, int h) {
@@ -66,16 +83,28 @@ int main(int argc, char** argv) {
         ev[n].t = s; ev[n].code = code; ev[n].down = !strcmp(how, "down") ? 1 : !strcmp(how, "up") ? 0 : 2; n++;
     }
     double secs = atof(argv[2]), hold = 0;
+    FILE* wav = getenv("T386_WAV") ? fopen(getenv("T386_WAV"), "wb") : NULL;
+    uint32_t wav_frames = 0;
+    if (wav) wav_header(wav, 0);
+    long last_opl = 0;
     uint32_t t0 = get_uticks(); long last = 0; double lastt = 0;
     for (;;) {
         for (int i = 0; i < 64; i++) { pc_step(pc); }
         pc_vga_step(pc);
         double t = (get_uticks() - t0) / 1e6;
         if (t >= secs) break;
+        // The mixer in real time, 1024 frames a call (MIXER_BUF_LEN 2048 here)
+        while (wav && wav_frames + 1024 <= t * 44100) {
+            static int16_t buf[2048];
+            mixer_callback(pc, (uint8_t*)buf, sizeof(buf));
+            fwrite(buf, 1, sizeof(buf), wav);
+            wav_frames += 1024;
+        }
         if (t - lastt >= 5) {
             long c = cpui386_get_cycle(pc->cpu);
-            fprintf(stderr, "%.0f s: %.1f M instr/s\n", t, (c - last) / (t - lastt) / 1e6);
-            last = c; lastt = t;
+            fprintf(stderr, "%.0f s: %.1f M instr/s, %.0f AdLib writes/s\n", t, (c - last) / (t - lastt) / 1e6,
+                    (opl_writes - last_opl) / (t - lastt));
+            last = c; lastt = t; last_opl = opl_writes;
         }
         if (next < n && ev[next].t <= t && t >= hold) {
             if (ev[next].code == -1) {
@@ -97,5 +126,6 @@ int main(int argc, char** argv) {
             next++;
         }
     }
+    if (wav) { wav_header(wav, wav_frames); fclose(wav); }
     return 0;
 }
