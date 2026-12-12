@@ -11,7 +11,7 @@
 // A first version for measuring: no sound out (the mixer runs, its samples
 // are dropped), no keyboard but the script.
 
-#include "t386_tanmatsu.h"
+#include "t386_plugin_head.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -240,7 +240,9 @@ static int parse_keys(const char* keys, key_event_t* ev, int max) {
     return n;
 }
 
-void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
+// The plugin's entry (t386_plugin_head.h): t386_tanmatsu_run() in the app
+// loads the plugin and calls this.
+void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     static PCConfig conf;
     memset(&conf, 0, sizeof(conf));
     conf.mem_size     = 16 * 1024 * 1024;

@@ -117,6 +117,17 @@ install-games:
 		fi; \
 	done
 
+# The tiny386 engine is a plugin, build/<device>/plugins/t386.plg: it works
+# only with the app binary of the same build. After every "make install",
+# install the plugin of that build too.
+.PHONY: install-plugin
+install-plugin: build
+	cd badgelink/tools; \
+	for dir in /sd/dosbox /sd/dosbox/t386; do \
+		./badgelink.sh fs stat $$dir > /dev/null 2>&1 || ./badgelink.sh fs mkdir $$dir; \
+	done; \
+	./badgelink.sh fs upload /sd/dosbox/t386/t386.plg ../../$(BUILD)/plugins/t386.plg
+
 .PHONY: install-metadata
 install-metadata:
 	cd badgelink/tools; \

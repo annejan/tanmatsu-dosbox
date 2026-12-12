@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // tiny386 with tab5-pc's translator, the second engine: a PC with SeaBIOS
-// that boots a disk image from the SD card.
+// that boots a disk image from the SD card. The engine is a plugin,
+// t386.plg (components/t386): this loads it and runs it. Without a plugin
+// of this app build it logs why and returns at once.
 #pragma once
 #ifdef __cplusplus
 extern "C" {

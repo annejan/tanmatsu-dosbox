@@ -1,5 +1,20 @@
 # Tools for the tiny386 engine
 
+The engine itself is a plugin: the app with both engines is over the
+3.2 MB AppFS limit. `components/t386` compiles tiny386 with tab5-pc's
+translator into `libt386.a`; the build links all of it against the app's
+symbols into `build/tanmatsu/plugins/t386.plg` (about 1.1 MB). The app
+(`components/t386_loader`) loads that file into a fixed 1.5 MB area of
+PSRAM and runs it from there. The head of the file holds the SHA-256 of the
+app's ELF file, and the app refuses a plugin of another build: install both
+together.
+
+    make install DEVICE=tanmatsu          # the app
+    make install-plugin DEVICE=tanmatsu   # its plugin, to /sd/dosbox/t386/t386.plg
+
+The app also looks for `t386.plg` next to itself, in
+`/sd/apps/com.annejan.dosbox/` and `/int/apps/com.annejan.dosbox/`.
+
 `hostrun.c` runs tiny386 on the PC without a window. It takes the same ini
 file, disk images and key script as the badge (`autorun.txt`, without its
 first two lines), and writes screenshots as PPM files. Use it to test a disk

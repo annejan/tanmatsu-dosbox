@@ -20,7 +20,7 @@ idf_component_register(
 		badge-bsp
 		pax-gfx
 		${main_dosbox}
-		t386
+		t386_loader
 		tpk_sdlog
 		tpk_crashlog
 		esp_app_format
