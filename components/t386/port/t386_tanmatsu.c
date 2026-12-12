@@ -169,18 +169,24 @@ static void screenshot(const char* dir, int n) {
     }
     int w = last_pw, h = last_ph;
     fprintf(f, "P6\n%d %d\n255\n", w, h);
+    // One write of the whole picture: a write per row took 5.7 s for
+    // 640x400, and the key script stood still all that time.
     const uint16_t* p   = fb + (size_t)(FB_H - h) / 2 * FB_W + (FB_W - w) / 2;
-    uint8_t*        row = malloc(w * 3);
-    for (int y = 0; y < h && row != NULL; y++) {
-        for (int x = 0; x < w; x++) {
-            uint16_t c     = p[(size_t)y * FB_W + x];
-            row[x * 3]     = (c >> 8) & 0xf8;
-            row[x * 3 + 1] = (c >> 3) & 0xfc;
-            row[x * 3 + 2] = (c << 3) & 0xf8;
+    uint8_t*        rgb = heap_caps_aligned_alloc(64, (size_t)w * h * 3, MALLOC_CAP_SPIRAM);
+    if (rgb != NULL) {
+        uint8_t* o = rgb;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                uint16_t c = p[(size_t)y * FB_W + x];
+                *o++       = (c >> 8) & 0xf8;
+                *o++       = (c >> 3) & 0xfc;
+                *o++       = (c << 3) & 0xf8;
+            }
         }
-        fwrite(row, 1, w * 3, f);
+        fflush(f);
+        fwrite(rgb, 1, (size_t)w * h * 3, f);
+        heap_caps_free(rgb);
     }
-    free(row);
     fclose(f);
     ESP_LOGI(TAG, "Screenshot: %s, %dx%d", path, w, h);
 }
@@ -291,7 +297,7 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
     // (8), which share core 1 and would starve behind a PC that never waits.
     xTaskCreatePinnedToCore(cpu_task, "t386", 16384, NULL, 2, NULL, 1);
 
-    const int64_t start = esp_timer_get_time();
+    int64_t       start = esp_timer_get_time(), key_hold = 0;
     int64_t       last_stat = start, next_frame = start, next_mix = start;
     long          last_insns = cpui386_get_cycle(pc->cpu);
     uint64_t      last_busy  = 0;
@@ -306,11 +312,17 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
         if (seconds != 0 && ms >= seconds * 1000u) {
             break;
         }
-        while (next_ev < n_ev && ev[next_ev].ms <= ms) {
+        // One key event per 60 ms at most: the guest reads the keyboard
+        // once a frame, and a press and release within one frame is lost.
+        // A screenshot moves the script's clock on by the time it took.
+        if (next_ev < n_ev && ev[next_ev].ms <= ms && now >= key_hold) {
             key_event_t* e = &ev[next_ev++];
             if (e->code == -1) {
+                int64_t t0 = esp_timer_get_time();
                 screenshot(dir, shots++);
+                start += esp_timer_get_time() - t0;
             } else {
+                key_hold = esp_timer_get_time() + 60000;
                 if (e->down != 0) {
                     ps2_put_keycode(pc->kbd, 1, e->code);
                 }
