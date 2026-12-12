@@ -377,6 +377,10 @@ static int16_t  prev_l, prev_r, cur_l, cur_r;
 
 static void next_mixer_frame(void) {
     if (mix_in_at == mix_in_frames) {
+        // Cleared first, as tab5-pc's audio.h does: the SB writes nothing when
+        // it is idle, and the OPL is added to what is there. Not cleared, each
+        // chunk carried the last one: the music smeared, clipped and dragged.
+        memset(mix_in, 0, sizeof(mix_in));
         mixer_callback(pc, (uint8_t*)mix_in, MIXER_BUF_LEN * 2);
         mix_in_frames = MIXER_BUF_LEN / 2;
         mix_in_at     = 0;

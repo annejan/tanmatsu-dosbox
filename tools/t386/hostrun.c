@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
         // The mixer in real time, 1024 frames a call (MIXER_BUF_LEN 2048 here)
         while (wav && wav_frames + 1024 <= t * 44100) {
             static int16_t buf[2048];
+            memset(buf, 0, sizeof(buf));  // the SB writes nothing when idle, and the OPL adds
             mixer_callback(pc, (uint8_t*)buf, sizeof(buf));
             fwrite(buf, 1, sizeof(buf), wav);
             wav_frames += 1024;
