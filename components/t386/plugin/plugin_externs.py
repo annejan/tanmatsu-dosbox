@@ -31,7 +31,9 @@ def main():
             f = line.split()
             if len(f) < 2 or f[0].endswith(":") or line.endswith(":"):
                 continue
-            (undefined if f[1] == "U" else defined).add(f[0])
+            # Weak references (w, v) count as undefined: the app must keep
+            # them too, or they resolve to 0 in the plugin without an error.
+            (undefined if f[1] in ("U", "w", "v") else defined).add(f[0])
     # The symbols that plugin.ld defines.
     names = sorted(n for n in undefined - defined if not n.startswith("__plugin_"))
     text = "".join(f"--undefined={n}\n" for n in names)

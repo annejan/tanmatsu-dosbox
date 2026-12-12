@@ -9,10 +9,15 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 if(DOSBOX_RELEASE)
     idf_build_set_property(COMPILE_DEFINITIONS "DOSBOX_RELEASE" APPEND)
 endif()
-# T386_ONLY=1: a build without DOSBox Pure, for measuring the second engine
-# while both together are over the app size limit
+# T386_ONLY=1 (cmake -DT386_ONLY=1, not passed by the Makefile): a build
+# without DOSBox Pure, only the tiny386 plugin and its loader.
 if(T386_ONLY)
     set(EXCLUDE_COMPONENTS dosbox)
+endif()
+# A release build has no way to start tiny386 yet (main.c starts it from
+# autorun.txt, a debugging aid): no plugin, nothing kept for it.
+if(DOSBOX_RELEASE)
+    list(APPEND EXCLUDE_COMPONENTS t386)
 endif()
 project(application)
 

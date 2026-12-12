@@ -24,7 +24,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "hal/cache_hal.h"
+#include "esp_cache.h"
 #include "t386_plugin_head.h"
 
 static const char* TAG = "t386-plugin";
@@ -140,9 +140,19 @@ void t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
         return;
     }
     // The code went in through the data cache: write it out to PSRAM, and
-    // drop whatever the instruction cache still has of this area.
-    cache_hal_writeback_addr((uint32_t)t386_plugin_area, mem_size);
-    cache_hal_invalidate_addr((uint32_t)t386_plugin_area, mem_size);
+    // drop whatever the instruction cache still has of this area. Through
+    // esp_cache_msync, which holds the lock of the one cache sync
+    // controller: the SD card driver on the other core uses it too.
+    size_t sync_size = (mem_size + 127) & ~(size_t)127;
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    if (esp_cache_msync(t386_plugin_area, sync_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_TYPE_DATA) !=
+            ESP_OK ||
+        esp_cache_msync(t386_plugin_area, sync_size, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST) !=
+            ESP_OK) {
+        ESP_LOGE(TAG, "cache sync of the plugin area failed");
+        memset(t386_plugin_area, 0, sizeof(t386_plugin_head_t));
+        return;
+    }
     __asm__ volatile("fence.i" ::: "memory");
 
     const t386_plugin_head_t* head = (const t386_plugin_head_t*)t386_plugin_area;
