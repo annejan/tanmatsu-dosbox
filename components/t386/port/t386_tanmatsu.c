@@ -359,11 +359,12 @@ static bool handle_input(const bsp_input_event_t* event) {
 // tiny386 mixes the Sound Blaster, the AdLib and the PC speaker at 44.1 kHz
 // stereo (mixer_callback, MIXER_BUF_LEN samples a call). The codec takes
 // what the ring measured (about 32-34 kHz): linear steps between the mixer's
-// frames, in 16.16. The ring is kept between its low and high marks, so a
-// write never waits: the PC keeps its own time.
+// frames, in 16.16. A task of its own makes it (as tab5-pc's audio.h): fed
+// from the main loop, which also draws the picture, the ring ran empty
+// 30-60 times in 5 s and the music dragged. The ring's write waits above
+// its high mark, which paces the task; the PC keeps its own time.
 
 #define MIX_RATE   44100
-#define RING_AIM   (CONFIG_TPK_AUDIO_RING_LOW + 500)
 #define OUT_CHUNK  256
 
 static bool     sound_on;
@@ -385,9 +386,12 @@ static void next_mixer_frame(void) {
     mix_in_at++;
 }
 
-static void feed_sound(void) {
+static atomic_bool sound_stop, sound_done;
+
+static void sound_task(void* arg) {
+    (void)arg;
     static int16_t out[OUT_CHUNK * 2];
-    while (tpk_audio_ring_level() < RING_AIM) {
+    while (!atomic_load(&sound_stop)) {
         for (int i = 0; i < OUT_CHUNK; i++) {
             while (mix_frac >= 0x10000) {
                 next_mixer_frame();
@@ -400,6 +404,8 @@ static void feed_sound(void) {
         }
         tpk_audio_ring_write(out, OUT_CHUNK);
     }
+    atomic_store(&sound_done, true);
+    vTaskDelete(NULL);
 }
 
 // tab5-pc's PIT drops timer periods that ended while the PC's task was held
@@ -516,6 +522,15 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     // Priority 2: under the SD log's writer (3) and the panel's present task
     // (8), which share core 1 and would starve behind a PC that never waits.
     xTaskCreatePinnedToCore(cpu_task, "t386", 16384, NULL, 2, NULL, 1);
+    atomic_store(&sound_stop, false);
+    atomic_store(&sound_done, !sound_on);
+    // Above the main loop (picture, keys), below the audio task that drains
+    // the ring; core 0, away from the PC.
+    if (sound_on && xTaskCreatePinnedToCore(sound_task, "t386-snd", 4096, NULL, 4, NULL, 0) != pdPASS) {
+        ESP_LOGE(TAG, "no sound task");
+        sound_on = false;
+        atomic_store(&sound_done, true);
+    }
 
     int64_t       start = esp_timer_get_time(), key_hold = 0;
     int64_t       last_stat = start, next_frame = start, next_mix = start;
@@ -567,9 +582,7 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
         }
         // The mixer drives the Sound Blaster's DMA and the AdLib: it must
         // run at 44.1 kHz also when there is no sound.
-        if (sound_on) {
-            feed_sound();
-        } else {
+        if (!sound_on) {
             while (next_mix <= now) {
                 mixer_callback(pc, (uint8_t*)mixbuf, MIXER_BUF_LEN * 2);
                 next_mix += (int64_t)(MIXER_BUF_LEN / 2) * 1000000 / MIX_RATE;
@@ -615,9 +628,10 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
         vTaskDelay(1);
     }
     atomic_store(&stop_flag, true);
+    atomic_store(&sound_stop, true);
     // The caller restarts into the launcher next, which ends the PC's task
     // too: wait for it a short while only.
-    for (int i = 0; i < 200 && !atomic_load(&cpu_done); i++) {
+    for (int i = 0; i < 200 && !(atomic_load(&cpu_done) && atomic_load(&sound_done)); i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     ESP_LOGI(TAG, "stopped%s", atomic_load(&cpu_done) ? "" : " (the PC's task did not)");
