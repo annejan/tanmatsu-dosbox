@@ -32,7 +32,7 @@ jobs:
           pip install jsonschema
           curl -sSfL https://raw.githubusercontent.com/Nicolai-Electronics/app-repository/main/.validator/schema.json -o /tmp/schema.json
           python3 -c 'import json, jsonschema; jsonschema.validate(json.load(open("metadata/metadata.json")), json.load(open("/tmp/schema.json")))'
-          cmp LICENSE metadata/LICENSE
+          tools/mklicense.sh && git diff --exit-code metadata/LICENSE
           r=$(python3 -c 'import json; print(json.load(open("metadata/metadata.json"))["application"][0]["revision"])')
           grep -q "^APP_REVISION ?= $r$" Makefile || { echo "Makefile APP_REVISION is not $r"; exit 1; }
           if [ "$GITHUB_REF_TYPE" = tag ]; then
