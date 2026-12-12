@@ -6,6 +6,7 @@
 idf_component_register(
 	SRCS
 		"main.c"
+		"jitspike.c"
 	PRIV_REQUIRES
 		badge-bsp
 		pax-gfx
@@ -16,6 +17,7 @@ idf_component_register(
 		esp_lcd
 		fatfs
 		nvs_flash
+		esp_mm
 	INCLUDE_DIRS
 		"."
 )

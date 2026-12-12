@@ -537,6 +537,12 @@ void app_main(void) {
             fclose(f);
             remove(DBP_GAMES_DIR "/autorun-done.txt");
             rename(DBP_GAMES_DIR "/autorun.txt", DBP_GAMES_DIR "/autorun-done.txt");
+            if (strcmp(name, "!jitspike") == 0) {
+                extern void jitspike_run(void);
+                jitspike_run();
+                vTaskDelay(pdMS_TO_TICKS(1000));
+                leave();
+            }
             if (name[0] != '\0') {
                 free(entries);
                 const char* auto_content = NULL;
