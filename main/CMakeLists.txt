@@ -29,6 +29,7 @@ idf_component_register(
 		nvs_flash
 		esp_mm
 		esp_timer
+		usb_mouse
 	INCLUDE_DIRS
 		"."
 )

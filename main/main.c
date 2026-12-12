@@ -34,6 +34,7 @@
 #include "tpk_crashlog.h"
 #include "tpk_sdlog.h"
 #include "t386_tanmatsu.h"
+#include "usb_mouse.h"
 
 static char const TAG[] = "main";
 
@@ -250,6 +251,7 @@ static void fatal_message(const char* message) {
 static void leave(void) __attribute__((noreturn));
 static void leave(void) {
     ESP_LOGI(TAG, "To the launcher");
+    usb_mouse_stop();
     tpk_sdlog_flush();
     tpk_sdlog_stop();
     bsp_device_restart_to_launcher();
@@ -652,6 +654,8 @@ void app_main(void) {
     if (bsp_input_get_queue(&queue) != ESP_OK || queue == NULL) {
         fatal_message("The keyboard did not start.");
     }
+    // A USB mouse for both engines, and USB keyboards (3 s from now).
+    usb_mouse_start();
 
     // The list lives in PSRAM: about 66 KB that internal RAM needs more.
     entry_t* entries = heap_caps_calloc(MAX_ENTRIES, sizeof(entry_t), MALLOC_CAP_SPIRAM);

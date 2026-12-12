@@ -80,6 +80,7 @@ idf_component_register(
         tpk_audio_ring
         tpk_crashlog
         tpk_display
+        usb_mouse
         tpk_profiler
         tpk_sdlog
         vfs

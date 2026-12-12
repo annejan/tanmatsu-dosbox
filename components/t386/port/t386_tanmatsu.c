@@ -9,6 +9,7 @@
 // to the speaker, a key script for runs without a human and a heartbeat
 // with the guest's instructions per second.
 
+#include "usb_mouse.h"
 #include "t386_plugin_head.h"
 
 #include <stdatomic.h>
@@ -144,10 +145,23 @@ static void put_key(int code, bool down) {
 
 static void cpu_task(void* arg) {
     (void)arg;
+    int64_t next_mouse = 0;
+    uint8_t mouse_buttons = 0;
     while (!atomic_load(&stop_flag) && pc->shutdown_state != 8) {
         uint32_t e;
         while (xQueueReceive(key_queue, &e, 0) == pdTRUE) {
             ps2_put_keycode(pc->kbd, (e & 0x80000000u) != 0, (int)(e & 0xffff));
+        }
+        // A USB mouse as the PC's PS/2 mouse, every 5 ms (usb_mouse: the
+        // app's; this task is its only caller while the PC runs).
+        const int64_t now = esp_timer_get_time();
+        if (now >= next_mouse) {
+            usb_mouse_t m;
+            next_mouse = now + 5000;
+            if (usb_mouse_poll(&m) && (m.dx != 0 || m.dy != 0 || m.wheel != 0 || m.buttons != mouse_buttons)) {
+                ps2_mouse_event(pc->mouse, m.dx, m.dy, -m.wheel, m.buttons);
+                mouse_buttons = m.buttons;
+            }
         }
         uint32_t c0, c1;
         asm volatile("csrr %0, mcycle" : "=r"(c0));

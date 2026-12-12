@@ -57,7 +57,7 @@ idf_component_register(
     SRCS ${core_srcs} ${port_srcs} plugin/plugin_head.c
     PRIV_INCLUDE_DIRS plugin ${T386_SRC} ${T386_TAB5}/firmware/tab5_386 ${T386_TREE}
     PRIV_REQUIRES esp_timer esp_mm esp_driver_uart esp_driver_sdmmc sdmmc fatfs
-                  badge-bsp tpk_display tpk_audio tpk_audio_ring tpk_sdlog)
+                  badge-bsp tpk_display tpk_audio tpk_audio_ring tpk_sdlog usb_mouse)
 
 # As tab5-pc's build: its wrappers pick -O3 or size per file with pragmas.
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-all -Wno-error -Wno-unused-function

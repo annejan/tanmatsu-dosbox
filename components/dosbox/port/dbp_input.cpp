@@ -34,6 +34,7 @@
 #include "freertos/task.h"
 #include "tpk_audio.h"
 #include "tpk_crashlog.h"
+#include "usb_mouse.h"
 
 static const char TAG[] = "dbp_input";
 
@@ -432,8 +433,13 @@ static void script_poll(void) {
     }
 }
 
+// What a USB mouse did since the last frame (usb_mouse), for DOSBox Pure's
+// RETRO_DEVICE_MOUSE questions in this frame.
+static usb_mouse_t mouse;
+
 void dbp_input_poll(void) {
     script_poll();
+    usb_mouse_poll(&mouse);
     if (direct) {
         l3_tap = false;
         bsp_input_event_t event;
@@ -473,7 +479,18 @@ int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned
                 return l3_report ? (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_L3) : 0;
             }
             return (id == RETRO_DEVICE_ID_JOYPAD_L3 && l3_report) ? 1 : 0;
-        default: return 0;  // no mouse, analog or pointer yet
+        case RETRO_DEVICE_MOUSE:
+            switch (id) {
+                case RETRO_DEVICE_ID_MOUSE_X: return (int16_t)std::clamp(mouse.dx, -32768, 32767);
+                case RETRO_DEVICE_ID_MOUSE_Y: return (int16_t)std::clamp(mouse.dy, -32768, 32767);
+                case RETRO_DEVICE_ID_MOUSE_LEFT: return (mouse.buttons & 1) ? 1 : 0;
+                case RETRO_DEVICE_ID_MOUSE_RIGHT: return (mouse.buttons & 2) ? 1 : 0;
+                case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (mouse.buttons & 4) ? 1 : 0;
+                case RETRO_DEVICE_ID_MOUSE_WHEELUP: return mouse.wheel > 0 ? 1 : 0;
+                case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return mouse.wheel < 0 ? 1 : 0;
+                default: return 0;
+            }
+        default: return 0;  // no analog or pointer
     }
 }
 

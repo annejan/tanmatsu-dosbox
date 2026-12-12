@@ -41,6 +41,7 @@
 #include "tpk_profiler.h"
 #include "../patch/dbp_raw8.h"
 #include "tpk_sdlog.h"
+#include "usb_mouse.h"
 
 static const char TAG[] = "dbp";
 
@@ -122,6 +123,7 @@ void dbp_tanmatsu_volume(int percent) {
 }
 
 [[noreturn]] static void restart_to_launcher(void) {
+    usb_mouse_stop();
     bsp_device_restart_to_launcher();
     for (;;) {
         vTaskDelay(portMAX_DELAY);
