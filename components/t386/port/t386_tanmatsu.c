@@ -400,6 +400,24 @@ static void feed_sound(void) {
     }
 }
 
+// tab5-pc's PIT drops timer periods that ended while the PC's task was held
+// up, and raises one interrupt for them (i8254.c, pit_drop_missed). Counted
+// in pit_dropped: Wolf3D plays its AdLib music from a 700 Hz timer, so a
+// dropped period is music time lost.
+extern int      pit_drop_missed;
+extern uint32_t pit_dropped;
+
+// The badge's own ini keys, then tiny386's: [t386] pit_drop_missed = 0|1.
+static int conf_ini(void* user, const char* section, const char* name, const char* value) {
+    if (strcmp(section, "t386") == 0) {
+        if (strcmp(name, "pit_drop_missed") == 0) {
+            pit_drop_missed = atoi(value);
+        }
+        return 1;
+    }
+    return parse_conf_ini(user, section, name, value);
+}
+
 // The plugin's entry (t386_plugin_head.h): t386_tanmatsu_run() in the app
 // loads the plugin and calls this.
 void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
@@ -410,15 +428,16 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     conf.cpu_gen      = 4;
     conf.fpu          = 1;
     conf.fill_cmos    = 1;
-    int err           = ini_parse(ini, parse_conf_ini, &conf);
+    int err           = ini_parse(ini, conf_ini, &conf);
     if (err != 0) {
         ESP_LOGE(TAG, "%s: ini error %d", ini, err);
         return;
     }
     conf.width  = FB_W;
     conf.height = FB_H;
-    ESP_LOGI(TAG, "%s: hda %s, %ld MB, i%d86, fpu %d; PSRAM free %u", ini, conf.disks[0] ? conf.disks[0] : "-",
-             conf.mem_size >> 20, conf.cpu_gen, conf.fpu, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    ESP_LOGI(TAG, "%s: hda %s, %ld MB, i%d86, fpu %d, pit_drop_missed %d; PSRAM free %u", ini,
+             conf.disks[0] ? conf.disks[0] : "-", conf.mem_size >> 20, conf.cpu_gen, conf.fpu, pit_drop_missed,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
     char dir[96];
     snprintf(dir, sizeof(dir), "%s", ini);
@@ -480,6 +499,7 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     int64_t       start = esp_timer_get_time(), key_hold = 0;
     int64_t       last_stat = start, next_frame = start, next_mix = start;
     long          last_insns = cpui386_get_cycle(pc->cpu);
+    uint32_t      last_dropped = pit_dropped, last_underruns = 0, last_consumed = 0;
     uint64_t      last_busy  = 0;
     uint32_t      last_hash  = 0;
     unsigned      frames = 0, shots = 0;
@@ -556,6 +576,14 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
                      (insns - last_insns) / dt / 1e6, frames / dt, (busy - last_busy) / dt / 3.6e6,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
             ESP_LOGI(TAG, "%s", jit);
+            uint32_t underruns = 0, consumed = 0;
+            if (sound_on) {
+                tpk_audio_ring_stats(&underruns, &consumed);
+            }
+            ESP_LOGI(TAG, "timer: %.1f periods/s dropped (drop %s); sound: %.0f frames/s, %u underruns, ring %u",
+                     (pit_dropped - last_dropped) / dt, pit_drop_missed ? "on" : "off", (consumed - last_consumed) / dt,
+                     (unsigned)(underruns - last_underruns), (unsigned)(sound_on ? tpk_audio_ring_level() : 0));
+            last_dropped = pit_dropped, last_underruns = underruns, last_consumed = consumed;
             last_insns = insns, last_busy = busy, last_stat = now, frames = 0;
         }
         vTaskDelay(1);
