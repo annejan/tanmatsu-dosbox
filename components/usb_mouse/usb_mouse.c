@@ -19,7 +19,17 @@ static void usb_mouse_task(void* arg) {
     (void)arg;
     // Let the app get through its start before the USB host claims its share.
     vTaskDelay(pdMS_TO_TICKS(3000));
+    // The USB-A port off for a moment first: a device that stayed powered
+    // through the restart into this app (the port is the launcher's or the
+    // last app's until now) sees a fresh plug-in. Started over BadgeLink, a
+    // dongle that was in never CONNECTed without this (2026-12-12).
+    bool was_on = false;
+    bsp_power_get_usb_host_boost_enabled(&was_on);
+    bsp_power_set_usb_host_boost_enabled(false);
+    vTaskDelay(pdMS_TO_TICKS(500));
     esp_err_t err = bsp_power_set_usb_host_boost_enabled(true);
+    ESP_LOGI(TAG, "USB-A power was %s; off 0.5 s, then on: %s", was_on ? "on" : "off", esp_err_to_name(err));
+    vTaskDelay(pdMS_TO_TICKS(200));
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "USB host power failed: %s", esp_err_to_name(err));
         vTaskDelete(NULL);
