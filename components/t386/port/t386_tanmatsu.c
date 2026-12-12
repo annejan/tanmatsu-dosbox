@@ -121,6 +121,7 @@ static uint16_t*      fb;
 static atomic_bool    stop_flag;
 static atomic_bool    cpu_done;
 static atomic_uint_fast64_t busy_cycles;  // (64-bit atomics take a lock: fine once per step)
+static atomic_uint irq0_raised, irq0_taken, pc_steps;  // the timer counted (see __wrap_i8259_set_irq)
 
 // A triple fault: the PC resets, as a board does (tab5_386.ino:1472).
 static void t386_on_shutdown(void) {
@@ -150,6 +151,7 @@ static void cpu_task(void* arg) {
         uint32_t c0, c1;
         asm volatile("csrr %0, mcycle" : "=r"(c0));
         pc_step(pc);
+        atomic_fetch_add_explicit(&pc_steps, 1, memory_order_relaxed);
         asm volatile("csrr %0, mcycle" : "=r"(c1));
         atomic_fetch_add(&busy_cycles, c1 - c0);
     }
@@ -407,6 +409,25 @@ static void feed_sound(void) {
 extern int      pit_drop_missed;
 extern uint32_t pit_dropped;
 
+// Timer interrupts raised by the PIT, and taken by the CPU (vector 8 in
+// real mode), counted through --wrap (plugin/link_plugin.py wraps what the
+// plugin defines a __wrap_ for).
+int  __real_i8259_read_irq(void* s);
+void __real_i8259_set_irq(void* s, int irq, int level);
+void __wrap_i8259_set_irq(void* s, int irq, int level) {
+    if (irq == 0 && level) {
+        atomic_fetch_add_explicit(&irq0_raised, 1, memory_order_relaxed);
+    }
+    __real_i8259_set_irq(s, irq, level);
+}
+int __wrap_i8259_read_irq(void* s) {
+    int vector = __real_i8259_read_irq(s);
+    if (vector == 8) {
+        atomic_fetch_add_explicit(&irq0_taken, 1, memory_order_relaxed);
+    }
+    return vector;
+}
+
 // The badge's own ini keys, then tiny386's: [t386] pit_drop_missed = 0|1.
 static int conf_ini(void* user, const char* section, const char* name, const char* value) {
     if (strcmp(section, "t386") == 0) {
@@ -500,6 +521,7 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     int64_t       last_stat = start, next_frame = start, next_mix = start;
     long          last_insns = cpui386_get_cycle(pc->cpu);
     uint32_t      last_dropped = pit_dropped, last_underruns = 0, last_consumed = 0;
+    unsigned      last_raised = 0, last_taken = 0, last_steps = 0;
     uint64_t      last_busy  = 0;
     uint32_t      last_hash  = 0;
     unsigned      frames = 0, shots = 0;
@@ -584,6 +606,10 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
                      (pit_dropped - last_dropped) / dt, pit_drop_missed ? "on" : "off", (consumed - last_consumed) / dt,
                      (unsigned)(underruns - last_underruns), (unsigned)(sound_on ? tpk_audio_ring_level() : 0));
             last_dropped = pit_dropped, last_underruns = underruns, last_consumed = consumed;
+            unsigned raised = atomic_load(&irq0_raised), taken = atomic_load(&irq0_taken), steps = atomic_load(&pc_steps);
+            ESP_LOGI(TAG, "irq0: %.0f/s raised, %.0f/s taken; %.0f steps/s", (raised - last_raised) / dt,
+                     (taken - last_taken) / dt, (steps - last_steps) / dt);
+            last_raised = raised, last_taken = taken, last_steps = steps;
             last_insns = insns, last_busy = busy, last_stat = now, frames = 0;
         }
         vTaskDelay(1);

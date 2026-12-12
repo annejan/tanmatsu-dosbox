@@ -35,7 +35,8 @@ def main():
             # them too, or they resolve to 0 in the plugin without an error.
             (undefined if f[1] in ("U", "w", "v") else defined).add(f[0])
     # The symbols that plugin.ld defines.
-    names = sorted(n for n in undefined - defined if not n.startswith("__plugin_"))
+    # __real_<f>: a --wrap inside the plugin, resolved there.
+    names = sorted(n for n in undefined - defined if not n.startswith(("__plugin_", "__real_")))
     text = "".join(f"--undefined={n}\n" for n in names)
     try:
         if open(a.out).read() == text:

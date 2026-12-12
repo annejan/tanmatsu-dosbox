@@ -47,7 +47,12 @@ def main():
     if AREA not in symbols:
         sys.exit(f"link_plugin: the app has no {AREA}")
     area, size = symbols[AREA]
-    wraps = sorted(s[len("__wrap_"):] for s in symbols if s.startswith("__wrap_"))
+    # Every --wrap of the app, and the plugin's own: a __wrap_<f> that
+    # libt386.a defines wraps <f> inside the plugin.
+    lib_out = subprocess.run([a.nm, "-g", "--defined-only", a.lib], check=True, capture_output=True, text=True).stdout
+    lib_wraps = {f[2] for f in (line.split() for line in lib_out.splitlines()) if len(f) == 3 and f[2].startswith("__wrap_")}
+    wraps = sorted({s[len("__wrap_"):] for s in symbols if s.startswith("__wrap_")} |
+                   {s[len("__wrap_"):] for s in lib_wraps})
 
     elf = a.out + ".elf"
     cmd = [a.cc, *a.flags, "-nostdlib", "-nostartfiles", "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments",
