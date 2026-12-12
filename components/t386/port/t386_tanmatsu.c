@@ -150,8 +150,9 @@ static void present(void) {
         pw = FB_W, ph = FB_H;
     }
     if (pw != last_pw || ph != last_ph) {
-        tpk_display_set_picture_stride(FB_W);
+        // Size first: it sets the stride to the width.
         tpk_display_set_picture_size(pw, ph);
+        tpk_display_set_picture_stride(FB_W);
         ESP_LOGI(TAG, "picture %dx%d", pw, ph);
         last_pw = pw, last_ph = ph;
     }
