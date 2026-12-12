@@ -58,6 +58,11 @@ jobs:
           size=$(stat -c %s dosbox-tanmatsu.bin)
           echo "application.bin: $size bytes, limit 3276800"
           test "$size" -le 3276800
+          # The files that come with the app (metadata.json assets): the
+          # plugin of this very build, the BIOS images, the FreeDOS disk.
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv unzip zip curl
+          make assets DEVICE=tanmatsu RELEASE=1
+          (cd build/tanmatsu-release/assets && zip -q -9 ../../../dosbox-tanmatsu-assets.zip t386.plg bios.bin vgabios.bin hda.img.z)
           # The source of the binary, submodules included: GitHub's own
           # source archives leave the submodules out.
           git ls-files --recurse-submodules -z | tar --null -T - -czf dosbox-tanmatsu-src.tar.gz
@@ -66,6 +71,7 @@ jobs:
           name: dosbox-tanmatsu
           path: |
             dosbox-tanmatsu.bin
+            dosbox-tanmatsu-assets.zip
             dosbox-tanmatsu-src.tar.gz
 
   # A tag like v0.1.0 makes a GitHub release with the binary and its source
@@ -86,4 +92,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dosbox-tanmatsu.bin dosbox-tanmatsu-src.tar.gz
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dosbox-tanmatsu.bin dosbox-tanmatsu-assets.zip dosbox-tanmatsu-src.tar.gz

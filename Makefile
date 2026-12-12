@@ -128,6 +128,37 @@ install-plugin: build
 	done; \
 	./badgelink.sh fs upload /sd/dosbox/t386/t386.plg ../../$(BUILD)/plugins/t386.plg
 
+# The files that come with the app (metadata.json "assets", into the app's
+# folder): the tiny386 plugin of this build, the BIOS images (SeaBIOS, from
+# tiny386's release) and the FreeDOS PC's C: disk, packed. The disk is made
+# from FreeDOS 1.4 Lite by tools/t386/mkfreedos.py (needs pyfatfs: a venv in
+# build/venv). "make install-assets" puts them where the launcher would.
+FD14_URL    := https://download.freedos.org/1.4/FD14-LiteUSB.zip
+FD14_SHA256 := 857dcd2ebf9d3d094320154db5fb5b830acba6fb98f981a95a0ca7ab3350338b
+ASSETS      := $(BUILD)/assets
+
+.PHONY: assets
+assets:
+	test -f $(BUILD)/plugins/t386.plg || { echo "build first: make build"; exit 1; }
+	mkdir -p $(ASSETS) build/fd14
+	cp $(BUILD)/plugins/t386.plg assets/t386/bios.bin assets/t386/vgabios.bin $(ASSETS)/
+	test -f build/fd14/FD14LITE.img || { \
+		curl -sSfL $(FD14_URL) -o build/fd14/FD14-LiteUSB.zip && \
+		echo "$(FD14_SHA256)  build/fd14/FD14-LiteUSB.zip" | sha256sum -c - && \
+		unzip -o -q build/fd14/FD14-LiteUSB.zip FD14LITE.img -d build/fd14; }
+	test -x build/venv/bin/python || { \
+		python3 -m venv build/venv && build/venv/bin/pip -q install pyfatfs==1.1.0 fs==2.4.16 'setuptools<81'; }
+	build/venv/bin/python -I tools/t386/mkfreedos.py build/fd14/FD14LITE.img $(ASSETS)
+	rm -f $(ASSETS)/hda.img
+
+.PHONY: install-assets
+install-assets: assets
+	cd badgelink/tools; \
+	./badgelink.sh fs stat /sd/apps/$(APP_SLUG) > /dev/null 2>&1 || ./badgelink.sh fs mkdir /sd/apps/$(APP_SLUG); \
+	for f in t386.plg bios.bin vgabios.bin hda.img.z; do \
+		./badgelink.sh fs upload /sd/apps/$(APP_SLUG)/$$f ../../$(ASSETS)/$$f || exit 1; \
+	done
+
 .PHONY: install-metadata
 install-metadata:
 	cd badgelink/tools; \

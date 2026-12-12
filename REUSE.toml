@@ -141,3 +141,12 @@ path = "components/t386/tab5-pc/**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Yejun Yang"
 SPDX-License-Identifier = "MIT"
+
+# The BIOS images for the tiny386 engine, from tiny386's continuous release
+# (2026-11-25, https://github.com/hchunhui/tiny386/releases): SeaBIOS and
+# SeaVGABIOS, built with tiny386's seabios/patch and seabios/config.
+[[annotations]]
+path = ["assets/t386/bios.bin", "assets/t386/vgabios.bin"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2008-2024 Kevin O'Connor and the SeaBIOS contributors", "2024-2025 Chunhui He"]
+SPDX-License-Identifier = "LGPL-3.0-only"

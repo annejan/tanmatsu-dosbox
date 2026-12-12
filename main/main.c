@@ -23,6 +23,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "miniz.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "pax_fonts.h"
@@ -73,12 +74,24 @@ static char const TAG[] = "main";
 typedef struct {
     char name[NAME_MAX_LEN];
     bool folder;
-    bool pc;  // a folder with tiny386.ini: the second engine runs it
+    bool pc;      // a folder with tiny386.ini: the second engine runs it
+    bool unpack;  // the FreeDOS PC, not yet unpacked from the app's folder
 } entry_t;
 
 // A folder with this file is a PC for tiny386 (components/t386), not a game
 // for DOSBox: the ini names its BIOS and disk images.
 #define T386_INI "tiny386.ini"
+
+// The FreeDOS PC that comes with the app (metadata.json assets): its C:
+// disk, packed (tools/t386/mkfreedos.py), and the BIOS images are in the
+// app's folder. The first start unpacks the disk to FREEDOS_DIR, outside the
+// app's folder: the launcher deletes that folder on an update, and the disk
+// holds what the user installs on it.
+#define FREEDOS_NAME   "freedos"
+#define FREEDOS_DIR    DBP_GAMES_DIR "/" FREEDOS_NAME
+#define FREEDOS_PACKED "hda.img.z"
+#define FREEDOS_SIZE   (32u << 20)  // hda.img: what the packed image unpacks to
+static const char* const APP_DIRS[] = {"/sd/apps/com.annejan.dosbox", "/int/apps/com.annejan.dosbox"};
 
 // One picture as large as the panel, kept while the picker runs so a key
 // press does not allocate 750 KB again.
@@ -160,7 +173,8 @@ static void show_screen(const char* message, const char* footer) {
 // The text of a row: a folder gets a slash, and a name too long for the
 // panel is cut with a "~" at the end.
 static void make_label(char* out, size_t size, const entry_t* entry) {
-    snprintf(out, size, "%s%s%s", entry->name, entry->folder ? "/" : "", entry->pc ? " (tiny386 PC)" : "");
+    snprintf(out, size, "%s%s%s", entry->name, entry->folder ? "/" : "",
+             entry->unpack ? " (tiny386 PC, new: unpacks 32 MB)" : entry->pc ? " (tiny386 PC)" : "");
     if (strlen(out) > LABEL_CHARS) {
         out[LABEL_CHARS - 1] = '~';
         out[LABEL_CHARS]     = '\0';
@@ -280,12 +294,37 @@ static int by_name(const void* a, const void* b) {
 
 // Fills entries[] with the DOS prompt and then the games: the folders and the
 // files DOSBox can start, sorted. Returns how many, the DOS prompt included.
+// The app folder that holds the packed FreeDOS disk and the BIOS images, or
+// NULL.
+static const char* freedos_app_dir(void) {
+    for (size_t i = 0; i < sizeof(APP_DIRS) / sizeof(APP_DIRS[0]); i++) {
+        char        path[64];
+        struct stat st;
+        snprintf(path, sizeof(path), "%s/" FREEDOS_PACKED, APP_DIRS[i]);
+        if (stat(path, &st) == 0) {
+            return APP_DIRS[i];
+        }
+    }
+    return NULL;
+}
+
 static int find_games(entry_t* entries) {
     strcpy(entries[0].name, "DOS prompt (no game)");
     entries[0].folder = false;
     entries[0].pc     = false;
-    int  count        = 1;
-    DIR* dir          = opendir(DBP_GAMES_DIR);
+    entries[0].unpack = false;
+    int         count = 1;
+    struct stat st;
+    // Not unpacked yet (or not to the end: the ini is written last).
+    const bool unpack = stat(FREEDOS_DIR "/" T386_INI, &st) != 0 && freedos_app_dir() != NULL;
+    if (unpack) {
+        strcpy(entries[count].name, FREEDOS_NAME);
+        entries[count].folder = true;
+        entries[count].pc     = true;
+        entries[count].unpack = true;
+        count++;
+    }
+    DIR* dir = opendir(DBP_GAMES_DIR);
     if (dir == NULL) {
         return count;
     }
@@ -308,9 +347,13 @@ static int find_games(entry_t* entries) {
         if (!folder && !is_content_file(entry->d_name)) {
             continue;
         }
+        if (unpack && strcmp(entry->d_name, FREEDOS_NAME) == 0) {
+            continue;  // listed above
+        }
         strcpy(entries[count].name, entry->d_name);
         entries[count].folder = folder;
         entries[count].pc     = false;
+        entries[count].unpack = false;
         if (folder) {
             char        ini[sizeof(DBP_GAMES_DIR) + NAME_MAX_LEN + sizeof(T386_INI) + 2];
             struct stat st;
@@ -325,6 +368,90 @@ static int find_games(entry_t* entries) {
     }
     qsort(entries + 1, count - 1, sizeof(entry_t), by_name);
     return count;
+}
+
+// Unpacks the FreeDOS disk from the app's folder to FREEDOS_DIR and writes
+// its tiny386.ini, last, so that a cut-short unpack starts again. The packed
+// file is a zlib stream; the ROM's inflate (tinfl) unpacks it.
+static bool unpack_freedos(void) {
+    const char* app = freedos_app_dir();
+    if (app == NULL) {
+        return false;
+    }
+    char path[96];
+    snprintf(path, sizeof(path), "%s/" FREEDOS_PACKED, app);
+    mkdir(DBP_GAMES_DIR, 0777);
+    mkdir(FREEDOS_DIR, 0777);
+    FILE*               in    = fopen(path, "rb");
+    FILE*               out   = fopen(FREEDOS_DIR "/hda.img", "wb");
+    const size_t        IN    = 16384;
+    uint8_t*            inbuf = malloc(IN);
+    uint8_t*            dict  = malloc(TINFL_LZ_DICT_SIZE);
+    tinfl_decompressor* d     = malloc(sizeof(tinfl_decompressor));
+    bool                ok    = in != NULL && out != NULL && inbuf != NULL && dict != NULL && d != NULL;
+    size_t              total = 0, next_shown = 0;
+    tinfl_status        status = TINFL_STATUS_FAILED;
+    if (ok) {
+        tinfl_init(d);
+        size_t in_avail = 0, in_at = 0, dict_at = 0;
+        bool   eof      = false;
+        for (;;) {
+            if (in_at == in_avail && !eof) {
+                in_avail = fread(inbuf, 1, IN, in);
+                in_at    = 0;
+                eof      = in_avail < IN;
+            }
+            size_t in_n  = in_avail - in_at;
+            size_t out_n = TINFL_LZ_DICT_SIZE - dict_at;
+            status       = tinfl_decompress(d, inbuf + in_at, &in_n, dict, dict + dict_at, &out_n,
+                                            TINFL_FLAG_PARSE_ZLIB_HEADER | (eof ? 0 : TINFL_FLAG_HAS_MORE_INPUT));
+            in_at += in_n;
+            if (out_n != 0 && fwrite(dict + dict_at, 1, out_n, out) != out_n) {
+                status = TINFL_STATUS_FAILED;
+                break;
+            }
+            dict_at = (dict_at + out_n) & (TINFL_LZ_DICT_SIZE - 1);
+            total += out_n;
+            if (total >= next_shown) {
+                char message[64];
+                snprintf(message, sizeof(message), "Unpacking FreeDOS: %u of %u MB", (unsigned)(total >> 20),
+                         FREEDOS_SIZE >> 20);
+                show_screen(message, "First start of the FreeDOS PC (tiny386)");
+                next_shown += 4u << 20;
+            }
+            if (status <= TINFL_STATUS_DONE) {
+                break;
+            }
+        }
+    }
+    free(d);
+    free(dict);
+    free(inbuf);
+    if (in != NULL) {
+        fclose(in);
+    }
+    if (out != NULL && fclose(out) != 0) {
+        ok = false;
+    }
+    ok = ok && status == TINFL_STATUS_DONE && total == FREEDOS_SIZE;
+    ESP_LOGI(TAG, "FreeDOS: %s unpacked to %u bytes, %s", path, (unsigned)total, ok ? "done" : "failed");
+    if (!ok) {
+        return false;
+    }
+    FILE* ini = fopen(FREEDOS_DIR "/" T386_INI ".new", "w");
+    if (ini == NULL) {
+        return false;
+    }
+    fprintf(ini,
+            "; The FreeDOS PC (tiny386). Written by the app on the first start:\n"
+            "; the BIOS images are in the app's folder, the disk is hda.img here.\n"
+            "[pc]\nbios = %s/bios.bin\nvga_bios = %s/vgabios.bin\nhda = " FREEDOS_DIR "/hda.img\n"
+            "mem_size = 16M\nvga_mem_size = 1M\nfill_cmos = 1\n[cpu]\ngen = 4\nfpu = 1\n",
+            app, app);
+    if (fclose(ini) != 0 || rename(FREEDOS_DIR "/" T386_INI ".new", FREEDOS_DIR "/" T386_INI) != 0) {
+        return false;
+    }
+    return true;
 }
 
 // The name chosen last time, or "" for the DOS prompt or none.
@@ -621,6 +748,13 @@ void app_main(void) {
     } else if (entries[choice].pc) {
         // The second engine: tiny386 boots the PC that the folder's ini describes.
         static char ini[sizeof(DBP_GAMES_DIR) + NAME_MAX_LEN + sizeof(T386_INI) + 2];
+        if (entries[choice].unpack && !unpack_freedos()) {
+            show_screen("Unpacking the FreeDOS disk failed: is there 32 MB free on the SD card?",
+                        "Power: leave");
+            tpk_sdlog_flush();
+            vTaskDelay(pdMS_TO_TICKS(6000));
+            leave();
+        }
         save_last(entries[choice].name);
         snprintf(ini, sizeof(ini), DBP_GAMES_DIR "/%s/" T386_INI, entries[choice].name);
         snprintf(message, sizeof(message), "Starting %.*s (tiny386)...", LABEL_CHARS - 22, entries[choice].name);

@@ -20,6 +20,8 @@ supported.
 - Doom and Quake run only in the host test on a PC. They are not tested on
   the badge.
 - There is no mouse and no joystick yet.
+- A second engine, tiny386 with tab5-pc's x86-to-RISC-V translator, runs a
+  FreeDOS PC. It is experimental: see "The FreeDOS PC" below.
 
 Releases: each `v*` tag on GitHub gets the release build,
 `dosbox-tanmatsu.bin`.
@@ -75,6 +77,33 @@ Debug builds also write these files in `/dosbox`:
 - `shot-NN.ppm`: screenshots from an unattended run.
 - `autorun-done.txt`: the last unattended run.
 
+## The FreeDOS PC (tiny386, experimental)
+
+The app has a second engine: [tiny386](https://github.com/hchunhui/tiny386)
+with the x86-to-RISC-V translator of
+[tab5-pc](https://github.com/yejun/tab5-pc). It emulates a whole PC (an
+i486 with an FPU, 16 MB, VGA, Sound Blaster 16 and AdLib) with SeaBIOS, and
+boots FreeDOS 1.4 from a disk image.
+
+- The app comes with the engine (`t386.plg`), the BIOS images and a packed
+  FreeDOS disk. They are in the app's folder, `/apps/com.annejan.dosbox` on
+  the SD card.
+- The list shows `freedos/ (tiny386 PC, new: unpacks 32 MB)`. The first
+  start unpacks the disk to `/dosbox/freedos/hda.img` and writes
+  `/dosbox/freedos/tiny386.ini`. Then the list shows
+  `freedos/ (tiny386 PC)`.
+- FreeDOS starts at the `C:\>` prompt. If there is a `C:\RUN.BAT`, it runs
+  at start.
+- To put games on C:, copy them into the disk image on a PC. On Linux:
+  `mcopy -s -i hda.img@@32256 KEEN4 ::/` (mtools), or mount it with
+  `sudo mount -o loop,offset=32256 hda.img /mnt`. Then put `hda.img` back.
+- Any folder in `/dosbox` with a `tiny386.ini` is a tiny386 PC. The ini
+  names the BIOS images and up to four disk images (`hda` to `hdd`).
+- Fn and the power button work as in DOSBox. There is no menu.
+
+The engine is a plugin: it works only with the app binary of the same
+build. The app says so when the plugin is missing or from another build.
+
 ## Keys
 
 In the game list:
@@ -109,11 +138,14 @@ The logo key works as Fn too.
 
 ## Install a release
 
-1. Download `dosbox-tanmatsu.bin` from the GitHub releases.
+1. Download `dosbox-tanmatsu.bin` and `dosbox-tanmatsu-assets.zip` from
+   the same GitHub release.
 2. Clone this repository and get badgelink once: `make badgelink`.
 3. Put the app on the SD card:
    `make install-sd BIN=path/to/dosbox-tanmatsu.bin`.
-4. Start DOSBox from the launcher.
+4. Put the files from the assets zip into `/apps/com.annejan.dosbox/` on
+   the SD card, next to the app.
+5. Start DOSBox from the launcher.
 
 The launcher copies the app from the SD card into AppFS. After you put a new
 binary on the card, run
@@ -135,7 +167,14 @@ make install            # into AppFS over badgelink
 make install-sd         # or: onto the SD card, /sd/apps/com.annejan.dosbox
 make run                # start the app
 make install-games GAMES="path/to/keen4 path/to/wolf3d14.zip"
+make assets             # the files that come with the app: build/tanmatsu/assets
+make install-assets     # put them in the app's folder on the SD card
 ```
+
+`make assets` downloads FreeDOS 1.4 Lite once (to `build/fd14`, checked
+against its SHA-256) and makes the packed disk with
+`tools/t386/mkfreedos.py`. That script needs pyfatfs: the Makefile puts it
+in a venv in `build/venv`.
 
 `make install-games` copies each folder to `/sd/dosbox/<folder name>/` and
 each file to `/sd/dosbox/`. Paths with spaces do not work.
@@ -271,6 +310,10 @@ uses the "normal" CPU core at a fixed 10000 cycles, not the badge's
 | stb_vorbis (in DOSBox Pure) | MIT or the Unlicense |
 | Port code (`components/dosbox/port`, `components/dosbox/patch`, `main/main.c`, `hosttest/harness*`, `tools`) | GPL-3.0-or-later |
 | PPA driver with 8-bit input (`components/esp_driver_ppa`) | Apache-2.0 |
+| tiny386 (`components/t386/tiny386`), in `t386.plg` | BSD-3-Clause |
+| tab5-pc (`components/t386/tab5-pc`), in `t386.plg` | MIT |
+| SeaBIOS and SeaVGABIOS (`assets/t386/bios.bin`, `vgabios.bin`, from tiny386's release) | LGPL-3.0-only |
+| FreeDOS 1.4 Lite (the packed disk, `hda.img.z`, made by `make assets`) | GPL-2.0-or-later, and other free licences for some of its programs |
 | tanmatsu-port-kit (`port-kit`) | Per component: GPL-3.0-or-later, MIT, BSD-2-Clause |
 | Build files and scripts (`Makefile`s, `CMakeLists.txt` files, `linker.lf`, `hosttest/core.mk`, `hosttest/run_tests.sh`), configuration, metadata, icons | CC0-1.0 |
 
@@ -283,6 +326,10 @@ The app as a whole is under the GPL, version 3 or later. DOSBox Pure's
 licence (GPL version 2 or later) allows this. `LICENSE` sums up the
 licences and has the GPL text. `REUSE.toml` and `LICENSES/` have the
 details.
+
+The source of SeaBIOS is at https://github.com/coreboot/seabios, with
+tiny386's patch and configuration in its `seabios/` folder. The source of
+FreeDOS is at https://www.freedos.org/.
 
 No game data is in this repository or in the app. DOS games and their names
 are trademarks of their owners. The owners have nothing to do with this
