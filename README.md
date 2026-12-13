@@ -68,7 +68,8 @@ What the games write:
   into its own folder. Keep a copy of the folder.
 - The DOS prompt: `/dosbox/.saves/DOSBox-pure.pure.zip`.
 
-Leave with the power button: then DOSBox Pure writes the save zip. DOSBox
+Leave a game with the power button: then DOSBox Pure writes the save zip,
+and the app goes back to the list of games. DOSBox
 Pure keeps its own files in `/dosbox/.system/`.
 
 Debug builds also write these files in `/dosbox`:
@@ -102,6 +103,7 @@ boots FreeDOS 1.4 from a disk image.
 - Any folder in `/dosbox` with a `tiny386.ini` is a tiny386 PC. The ini
   names the BIOS images and up to four disk images (`hda` to `hdd`).
 - Fn and the power button work as in DOSBox. There is no menu.
+  The power button goes back to the list of games.
 
 The engine is a plugin: it works only with the app binary of the same
 build. The app says so when the plugin is missing or from another build.
@@ -134,7 +136,7 @@ In DOS:
 | Fn + P | Pause |
 | Fn + Esc | DOSBox Pure's menu and on-screen keyboard |
 | Volume keys | Volume up or down by 10 (of 100) for each press |
-| Power button | Save, and back to the launcher |
+| Power button | Save, and back to the list of games |
 
 The logo key works as Fn too.
 

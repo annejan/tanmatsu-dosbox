@@ -189,7 +189,7 @@ static void show_list(const entry_t* entries, int count, int selected) {
         return;
     }
     pax_draw_text(&screen, COLOR_DIM, pax_font_sky_mono, HELP_SIZE, MARGIN_X, 72,
-                  "Enter: start   Fn+Esc in DOS: menu and keyboard   Power: leave");
+                  "Enter: start   Esc, Power: launcher   In DOS: Power back to this list");
     int first = selected - LIST_ROWS / 2;
     if (first > count - LIST_ROWS) first = count - LIST_ROWS;
     if (first < 0) first = 0;
@@ -246,6 +246,18 @@ static void fatal_message(const char* message) {
     tpk_sdlog_stop();
     bsp_device_restart_to_launcher();
     for (;;) vTaskDelay(portMAX_DELAY);
+}
+
+// Back to the list of games after a game: the app starts again, as the
+// engines cannot start a second time in one run. A plain restart keeps the
+// launcher's app slot in RTC memory.
+static void back_to_list(void) __attribute__((noreturn));
+static void back_to_list(void) {
+    ESP_LOGI(TAG, "Back to the list of games");
+    usb_mouse_stop();
+    tpk_sdlog_flush();
+    tpk_sdlog_stop();
+    esp_restart();
 }
 
 static void leave(void) __attribute__((noreturn));
@@ -787,7 +799,7 @@ void app_main(void) {
         snprintf(ini, sizeof(ini), DBP_GAMES_DIR "/%s/" T386_INI, entries[choice].name);
         snprintf(message, sizeof(message), "Starting %.*s (tiny386)...", LABEL_CHARS - 22, entries[choice].name);
         free(entries);
-        show_screen(message, "Fn: F7-F12, PgUp/PgDn, Home/End, Del, Ins   Power: leave");
+        show_screen(message, "Fn: F7-F12, PgUp/PgDn, Home/End, Del, Ins   Power: back to the list");
         screen_free();
         ESP_LOGI(TAG, "Starting tiny386: %s", ini);
         tpk_sdlog_flush();
@@ -799,7 +811,7 @@ void app_main(void) {
         }
         tpk_sdlog_flush();
         vTaskDelay(pdMS_TO_TICKS(500));
-        leave();
+        back_to_list();
     } else {
         save_last(entries[choice].name);
         snprintf(content_path, sizeof(content_path), DBP_GAMES_DIR "/%s", entries[choice].name);
@@ -808,7 +820,7 @@ void app_main(void) {
     }
     free(entries);
 
-    show_screen(message, "Fn+Esc: DOSBox menu and on-screen keyboard   Power: leave");
+    show_screen(message, "Fn+Esc: DOSBox menu and on-screen keyboard   Power: back to the list");
     screen_free();
     ESP_LOGI(TAG, "Starting %s", content != NULL ? content : "the DOS prompt");
     tpk_sdlog_flush();

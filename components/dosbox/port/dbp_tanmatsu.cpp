@@ -27,6 +27,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pthread.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -130,6 +131,19 @@ void dbp_tanmatsu_volume(int percent) {
     }
 }
 
+// The power button goes back to the list of games. DOSBox Pure cannot start
+// a second time in one run, so the app restarts: a plain restart keeps the
+// launcher's app slot in RTC memory, and the app starts again. A run without
+// a human (dbp_tanmatsu_auto_leave()) goes to the launcher, where BadgeLink
+// is.
+[[noreturn]] static void restart_to_list(void) {
+    if (auto_leave_s != 0) {
+        restart_to_launcher();
+    }
+    usb_mouse_stop();
+    esp_restart();
+}
+
 // The input task's way out: the frontend is stuck (in retro_run, waiting for
 // a frame that does not come). No save: the core cannot be stopped safely.
 // Only syncs the log: a flush could wait on the card's lock, which the
@@ -144,7 +158,7 @@ void dbp_tanmatsu_volume(int percent) {
     ESP_LOGI(TAG, "Leaving: done (no save)");
     tpk_sdlog_sync();
     vTaskDelay(pdMS_TO_TICKS(300));
-    restart_to_launcher();
+    restart_to_list();
 }
 
 void dbp_leave_watchdog(void) {
@@ -272,7 +286,7 @@ static void log_step(const char* step, bool flush) {
     } else {
         vTaskDelay(pdMS_TO_TICKS(300));  // let the log writer take the last lines
     }
-    restart_to_launcher();
+    restart_to_list();
 }
 
 // ---- libretro callbacks ----
