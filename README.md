@@ -7,7 +7,7 @@ Bring your own DOS games. This repository and the app have no games.
 
 ## Status
 
-Version 0.1.0. Work in progress, tested on a Tanmatsu. The Konsool is not
+Version 0.2.0. Work in progress, tested on a Tanmatsu. The Konsool is not
 supported.
 
 - DOSBox has no x86 recompiler for the ESP32-P4. The emulated PC runs on
@@ -17,14 +17,16 @@ supported.
 - The Commander Keen 4 demo runs at 1300 to 2850 cycles/ms.
 - DOS runs its full 70 frames a second in these games. The screen can
   show fewer in busy scenes.
-- Doom and Quake run only in the host test on a PC. They are not tested on
-  the badge.
-- There is no mouse and no joystick yet.
+- Doom runs on the badge at about 29% of its full speed, with 2 to 3
+  pictures a second. Quake shows its first level at about 17% speed, with
+  8 MB of memory; 16 MB does not fit.
+- A USB mouse works in both engines, tested with Wolfenstein 3D and Doom.
+  There is no joystick yet.
 - A second engine, tiny386 with tab5-pc's x86-to-RISC-V translator, runs a
   FreeDOS PC. It is experimental: see "The FreeDOS PC" below.
 
 Releases: each `v*` tag on GitHub gets the release build,
-`dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. Version 0.1.0 is
+`dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. Version 0.2.0 is
 proposed for the badge's app repository:
 [Nicolai-Electronics/app-repository#295](https://github.com/Nicolai-Electronics/app-repository/pull/295).
 
