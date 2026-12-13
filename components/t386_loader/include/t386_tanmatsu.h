@@ -18,6 +18,11 @@ extern "C" {
 #include <stdbool.h>
 bool t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys);
 
+// DOSBox Pure runs instead: the plugin area (1.5 MB of PSRAM) goes to the
+// heap. Only one engine runs per start of the app (both leave by a
+// restart); after this, t386_tanmatsu_run() refuses.
+void t386_area_to_heap(void);
+
 #ifdef __cplusplus
 }
 #endif

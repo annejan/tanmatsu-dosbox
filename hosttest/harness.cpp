@@ -49,6 +49,10 @@ extern uint32_t dbp_tlb_evictions __attribute__((weak));
 // From the core (paging.cpp): to show that a game really runs with paging.
 bool PAGING_Enabled(void);
 
+// The badge's patch (esc-to-list): Esc in the start menu leaves to the list of
+// games. The harness has no list; nothing to do.
+void dbp_request_leave(void) {}
+
 namespace {
 
 struct Option {
@@ -201,6 +205,7 @@ size_t audio_batch(const int16_t *data, size_t frames) {
 }
 
 void input_poll(void) {}
+
 
 int16_t input_state(unsigned port, unsigned device, unsigned, unsigned id) {
     // The core lets go of every key that is not reported as held.

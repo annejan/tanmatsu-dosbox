@@ -235,6 +235,15 @@ static void DBP_Raw8_Line(const void * src) {
 		}
 ]==])
 
+    # 256 directory searches at once, not 2048: every mounted folder
+    # (localDrive) holds a 512-byte path for each, 1 MB of PSRAM at 2048.
+    # DOSBox before 0.73 had 256. A search past that reuses the oldest slot.
+    _dbp_edit(opendirs include/dos_system.h
+[==[#define MAX_OPENDIRS 2048
+]==]
+[==[#define MAX_OPENDIRS 256 // DBP: 2048 upstream; 1 MB of PSRAM per drive (dbp_patch.cmake)
+]==])
+
     _dbp_edit(no-chd include/config.h
 [==[#define C_DBP_SUPPORT_CDROM_CHD_IMAGE
 ]==]

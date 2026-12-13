@@ -767,6 +767,7 @@ void app_main(void) {
                     line = end != NULL ? end + 1 : NULL;
                 }
                 xQueueReset(queue);
+                t386_area_to_heap();
                 dbp_tanmatsu_run(auto_content, queue);
             }
         }
@@ -827,5 +828,6 @@ void app_main(void) {
 
     // Keys pressed while the list was up are not for DOS.
     xQueueReset(queue);
+    t386_area_to_heap();
     dbp_tanmatsu_run(content, queue);
 }

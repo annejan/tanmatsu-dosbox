@@ -107,6 +107,11 @@ set(dbp_srcs ${core_srcs} ${stub_srcs})
 set_property(SOURCE ${dbp_srcs} APPEND PROPERTY COMPILE_DEFINITIONS
     STATIC_LINKING __LIBRETRO__ NDEBUG DISABLE_DYNAREC=1 _FILE_OFFSET_BITS=64
     C_UNALIGNED_MEMORY=1)
+# 8192 TLB slots for the pages above the low 16 MB (dbp_tlb.h): 192 KB of
+# PSRAM, not 1.5 MB. Quake at 16 MB claims 3823 pages and evicts none with
+# 4096 slots on the host (hosttest, 2026-12-14). dbp_tlb_hot.cpp includes
+# dbp_tlb.h too: the whole component gets it.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE DBP_TLB_SLOTS=8192)
 set_property(SOURCE ${dbp_srcs} APPEND PROPERTY COMPILE_OPTIONS
     -w -std=gnu++11 -fexceptions -fomit-frame-pointer
     -I${DBP_TREE}/include

@@ -11,6 +11,6 @@ idf_component_register(
     SRCS t386_loader.c
     INCLUDE_DIRS include
     PRIV_INCLUDE_DIRS ../t386/plugin
-    PRIV_REQUIRES esp_app_format esp_hw_support esp_mm)
+    PRIV_REQUIRES esp_app_format esp_hw_support esp_mm heap)
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE T386_PLUGIN_AREA_KB=${T386_PLUGIN_AREA_KB})

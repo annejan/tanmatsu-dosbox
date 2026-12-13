@@ -20,6 +20,8 @@
 
 #include "esp_app_desc.h"
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
+#include "esp_heap_caps_init.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
@@ -34,8 +36,9 @@ static const char* TAG = "t386-plugin";
 #endif
 
 // The plugin area. In PSRAM, which the CPU can run code from. Its address
-// and size are read from the app's ELF when the plugin is linked. It is
-// held for as long as the app runs, also when DOSBox Pure runs instead.
+// and size are read from the app's ELF when the plugin is linked. When
+// DOSBox Pure runs instead, t386_area_to_heap() gives it to the heap.
+static bool area_given;
 EXT_RAM_BSS_ATTR __attribute__((aligned(128))) uint8_t t386_plugin_area[T386_PLUGIN_AREA_KB * 1024];
 
 // Where the plugin is looked for, first match wins: next to an app that
@@ -134,7 +137,25 @@ static size_t load(void) {
     return 0;
 }
 
+void t386_area_to_heap(void) {
+    if (area_given) {
+        return;
+    }
+    // The caps that esp_psram gives the rest of PSRAM (esp_psram.c).
+    const uint32_t caps[] = {MALLOC_CAP_SPIRAM | MALLOC_CAP_DEFAULT, 0,
+                             MALLOC_CAP_8BIT | MALLOC_CAP_32BIT | MALLOC_CAP_SIMD};
+    esp_err_t      err    = heap_caps_add_region_with_caps(caps, (intptr_t)t386_plugin_area,
+                                                           (intptr_t)(t386_plugin_area + sizeof(t386_plugin_area)));
+    area_given            = err == ESP_OK;
+    ESP_LOGI(TAG, "Plugin area (%u KB) to the heap: %s", (unsigned)(sizeof(t386_plugin_area) / 1024),
+             esp_err_to_name(err));
+}
+
 bool t386_tanmatsu_run(const char* ini, unsigned seconds, const char* keys) {
+    if (area_given) {
+        ESP_LOGE(TAG, "The plugin area is the heap's now: restart the app for tiny386");
+        return false;
+    }
     size_t mem_size = load();
     if (mem_size == 0) {
         return false;
