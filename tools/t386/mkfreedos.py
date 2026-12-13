@@ -3,12 +3,13 @@
 #
 # Makes the tiny386 engine's C: disk from FreeDOS 1.4 Lite (FD14LITE.img,
 # in https://download.freedos.org/1.4/FD14-LiteUSB.zip): the installer and
-# its packages go, FDAUTO.BAT starts at the prompt, and unused clusters are
-# zeroed so that the image packs small. Writes <out>/hda.img and
+# its packages go, except the mouse driver CTMOUSE, which tiny386 needs (it
+# has no INT 33h of its own); FDAUTO.BAT loads it and starts at the prompt,
+# and unused clusters are zeroed so that the image packs small. Writes <out>/hda.img and
 # <out>/hda.img.z (zlib), which the app unpacks on the badge. Needs pyfatfs.
 #
 #   python -I tools/t386/mkfreedos.py FD14LITE.img out
-import os, struct, sys, zlib
+import io, os, struct, sys, zipfile, zlib
 from pyfatfs.PyFatFS import PyFatFS
 
 SECT = 512
@@ -22,6 +23,7 @@ FDAUTO = '\r\n'.join([
     'SET BLASTER=A220 I5 D1 H5 T6',
     'alias reboot=fdapm warmboot',
     'alias halt=fdapm poweroff',
+    'CTMOUSE',
     'IF EXIST D:\\RUN.BAT GOTO RUN',
     'IF EXIST C:\\RUN.BAT GOTO CRUN',
     'echo.',
@@ -63,6 +65,8 @@ def main():
     with open(part_path, 'wb') as f:
         f.write(img[START * SECT:])
     fs = PyFatFS(part_path)
+    with zipfile.ZipFile(io.BytesIO(fs.readbytes('/PACKAGES/BASE/CTMOUSE.ZIP'))) as z:
+        fs.writebytes('/FREEDOS/BIN/CTMOUSE.EXE', z.read('BIN/CTMOUSE.EXE'))
     fs.removetree('/PACKAGES')
     fs.remove('/SETUP.BAT')
     with fs.open('/FDAUTO.BAT', 'wb') as f:

@@ -95,8 +95,8 @@ boots FreeDOS 1.4 from a disk image.
   start unpacks the disk to `/dosbox/freedos/hda.img` and writes
   `/dosbox/freedos/tiny386.ini`. Then the list shows
   `freedos/ (tiny386 PC)`.
-- FreeDOS starts at the `C:\>` prompt. If there is a `C:\RUN.BAT`, it runs
-  at start.
+- FreeDOS loads the mouse driver CTMOUSE for a USB mouse, then starts at
+  the `C:\>` prompt. If there is a `C:\RUN.BAT`, it runs at start.
 - To put games on C:, copy them into the disk image on a PC. On Linux:
   `mcopy -s -i hda.img@@32256 KEEN4 ::/` (mtools), or mount it with
   `sudo mount -o loop,offset=32256 hda.img /mnt`. Then put `hda.img` back.
