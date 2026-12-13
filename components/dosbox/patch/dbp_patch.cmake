@@ -244,6 +244,18 @@ static void DBP_Raw8_Line(const void * src) {
 [==[#define MAX_OPENDIRS 256 // DBP: 2048 upstream; 1 MB of PSRAM per drive (dbp_patch.cmake)
 ]==])
 
+    # The horizontal blank test of the VGA status read (port 3DAh, which
+    # games poll in tight loops) in single precision: the P4's FPU has no
+    # double, and newlib's fmod costs 4-7% of Keen's emulation thread. Time
+    # in the frame is under ~20 ms: in a float that is ~1 ns off, against an
+    # hblank of a few microseconds.
+    _dbp_edit(p3da-float src/hardware/vga_misc.cpp
+[==[		double timeInLine=fmod(timeInFrame,vga.draw.delay.htotal);
+]==]
+[==[		const float tf = (float)timeInFrame, ht = (float)vga.draw.delay.htotal; // DBP: float, not fmod (dbp_patch.cmake)
+		const float timeInLine = tf - (float)(int)(tf / ht) * ht;
+]==])
+
     _dbp_edit(no-chd include/config.h
 [==[#define C_DBP_SUPPORT_CDROM_CHD_IMAGE
 ]==]
