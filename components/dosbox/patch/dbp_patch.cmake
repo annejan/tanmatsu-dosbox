@@ -212,6 +212,19 @@ static void DBP_Raw8_Line(const void * src) {
     # Out of PSRAM (Quake with 16 MB of DOS RAM): realloc returns NULL and the
     # memset after it wrote to address 0 (store access fault, 2026-12-12).
     # Now the frame is skipped: GFX_StartUpdate returns false, as in boot.
+    # Esc (or Backspace) in the start menu, the full-screen list of programs
+    # DOSBox Pure shows before DOS runs, goes back to the app's list of
+    # games. Upstream refreshes the menu there, a dead end on the badge.
+    _dbp_edit(esc-to-list dosbox_pure_osd.h
+[==[		else if (ok_type == IT_MAINMENU || (res == RES_CANCEL && list.back().type != IT_CLOSEOSD))
+]==]
+[==[		else if (res == RES_CANCEL && DBP_FullscreenOSD && listmode == IT_MAINMENU) // DBP: (dbp_patch.cmake)
+		{
+			void dbp_request_leave(void);
+			dbp_request_leave();
+		}
+		else if (ok_type == IT_MAINMENU || (res == RES_CANCEL && list.back().type != IT_CLOSEOSD))
+]==])
     _dbp_edit(no-oom-crash dosbox_pure_libretro.cpp
 [==[		if (buf.cap < w * h * 4) buf.video = (Bit32u*)realloc(buf.video, (buf.cap = w * h * 4));
 ]==]

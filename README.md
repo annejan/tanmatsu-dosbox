@@ -121,6 +121,9 @@ In the game list:
 
 The list starts at the game you chose last time.
 
+When a game has more than one program, DOSBox Pure shows a list of them.
+Esc there goes back to the list of games.
+
 In DOS:
 
 | Badge | DOS |
