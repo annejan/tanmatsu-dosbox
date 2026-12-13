@@ -10,6 +10,7 @@
 // with the guest's instructions per second.
 
 #include "usb_mouse.h"
+#include <stddef.h>
 #include "t386_plugin_head.h"
 
 #include <stdatomic.h>
@@ -143,17 +144,67 @@ static void put_key(int code, bool down) {
     }
 }
 
+// A USB gamepad as keys: tiny386 has no game port. The d-pad and the left
+// stick are the arrows; the buttons are the keys most DOS action games use
+// (Doom, Wolf3D, Keen: fire, use, strafe, run).
+static const struct {
+    size_t offset;  // of a bool in usb_pad_t
+    int    code;    // set-1
+} pad_keys[] = {
+    {offsetof(usb_pad_t, a), 0x1d},       // Ctrl
+    {offsetof(usb_pad_t, b), 0x39},       // Space
+    {offsetof(usb_pad_t, x), 0x38},       // Alt
+    {offsetof(usb_pad_t, y), 0x36},       // right Shift
+    {offsetof(usb_pad_t, start), 0x1c},   // Enter
+    {offsetof(usb_pad_t, select), 0x01},  // Esc
+    {offsetof(usb_pad_t, l1), 0x0f},      // Tab
+    {offsetof(usb_pad_t, r1), 0x15},      // Y (yes in a prompt)
+};
+static const int pad_arrows[4] = {0xe048, 0xe050, 0xe04b, 0xe04d};  // up, down, left, right
+
+// Which pad keys are down, as bits: pad_keys first, then the four arrows.
+static uint32_t pad_held(const usb_pad_t* p) {
+    uint32_t held = 0;
+    for (size_t i = 0; i < sizeof(pad_keys) / sizeof(pad_keys[0]); i++) {
+        if (*(const bool*)((const char*)p + pad_keys[i].offset)) {
+            held |= 1u << i;
+        }
+    }
+    const int    dead = 16384;  // half way
+    const size_t n    = sizeof(pad_keys) / sizeof(pad_keys[0]);
+    held |= (uint32_t)(p->up || p->ly < -dead) << n;
+    held |= (uint32_t)(p->down || p->ly > dead) << (n + 1);
+    held |= (uint32_t)(p->left || p->lx < -dead) << (n + 2);
+    held |= (uint32_t)(p->right || p->lx > dead) << (n + 3);
+    return held;
+}
+
+static void pad_to_keys(uint32_t* was) {
+    usb_pad_t p;
+    const uint32_t now     = usb_pad_poll(&p) ? pad_held(&p) : 0;
+    const uint32_t changed = now ^ *was;
+    const size_t   n       = sizeof(pad_keys) / sizeof(pad_keys[0]);
+    for (size_t i = 0; changed >> i; i++) {
+        if (changed & (1u << i)) {
+            ps2_put_keycode(pc->kbd, (now >> i) & 1, i < n ? pad_keys[i].code : pad_arrows[i - n]);
+        }
+    }
+    *was = now;
+}
+
 static void cpu_task(void* arg) {
     (void)arg;
     int64_t next_mouse = 0;
     uint8_t mouse_buttons = 0;
+    uint32_t pad_was = 0;
     while (!atomic_load(&stop_flag) && pc->shutdown_state != 8) {
         uint32_t e;
         while (xQueueReceive(key_queue, &e, 0) == pdTRUE) {
             ps2_put_keycode(pc->kbd, (e & 0x80000000u) != 0, (int)(e & 0xffff));
         }
-        // A USB mouse as the PC's PS/2 mouse, every 5 ms (usb_mouse: the
-        // app's; this task is its only caller while the PC runs).
+        // A USB mouse as the PC's PS/2 mouse and a gamepad as keys, every
+        // 5 ms (usb_mouse: the app's; this task is its only caller while the
+        // PC runs).
         const int64_t now = esp_timer_get_time();
         if (now >= next_mouse) {
             usb_mouse_t m;
@@ -162,6 +213,7 @@ static void cpu_task(void* arg) {
                 ps2_mouse_event(pc->mouse, m.dx, m.dy, -m.wheel, m.buttons);
                 mouse_buttons = m.buttons;
             }
+            pad_to_keys(&pad_was);
         }
         uint32_t c0, c1;
         asm volatile("csrr %0, mcycle" : "=r"(c0));

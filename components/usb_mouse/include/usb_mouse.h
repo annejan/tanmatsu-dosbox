@@ -20,12 +20,26 @@ typedef struct {
     uint8_t buttons; // bit 0 left, 1 right, 2 middle: held, or pressed since the last poll
 } usb_mouse_t;
 
+// A USB gamepad: the buttons by position (as on an Xbox pad, see
+// gamepad_report_t in badge_hid_drivers.h) and the sticks.
+typedef struct {
+    bool    a, b, x, y;          // bottom, right, left, top face button
+    bool    select, start, home;
+    bool    l1, r1, l2, r2, l3, r3;
+    bool    up, down, left, right;  // the d-pad only, not the sticks
+    int16_t lx, ly, rx, ry;     // -32768..32767, 0 centred, y: down is positive
+} usb_pad_t;
+
 void usb_mouse_start(void);
 void usb_mouse_stop(void);
 
 // Fills *m and returns true when a mouse is in. Without a new report the
 // movement is 0 and the buttons are as before. One caller only.
 bool usb_mouse_poll(usb_mouse_t* m);
+
+// Fills *p with what the gamepad holds now and returns true when one is in.
+// One caller only.
+bool usb_pad_poll(usb_pad_t* p);
 
 #ifdef __cplusplus
 }

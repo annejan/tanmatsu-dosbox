@@ -437,9 +437,51 @@ static void script_poll(void) {
 // RETRO_DEVICE_MOUSE questions in this frame.
 static usb_mouse_t mouse;
 
+// A USB gamepad, for RETRO_DEVICE_JOYPAD and RETRO_DEVICE_ANALOG on port 0.
+// DOSBox Pure's pad mapper turns it into the DOS joystick or keys: its
+// own mapping for a game it knows (keyb2joypad.h), arrows and the common
+// keys otherwise. L3 opens its menu, as Fn+Esc does.
+static usb_pad_t pad;
+static bool      pad_in;
+
+static uint16_t pad_mask(void) {
+    if (!pad_in) {
+        return 0;
+    }
+    const struct {
+        bool     on;
+        unsigned id;
+    } b[] = {
+        {pad.a, RETRO_DEVICE_ID_JOYPAD_B},  // libretro names by SNES position: B is the bottom one
+        {pad.b, RETRO_DEVICE_ID_JOYPAD_A},
+        {pad.x, RETRO_DEVICE_ID_JOYPAD_Y},
+        {pad.y, RETRO_DEVICE_ID_JOYPAD_X},
+        {pad.select, RETRO_DEVICE_ID_JOYPAD_SELECT},
+        {pad.start, RETRO_DEVICE_ID_JOYPAD_START},
+        {pad.up, RETRO_DEVICE_ID_JOYPAD_UP},
+        {pad.down, RETRO_DEVICE_ID_JOYPAD_DOWN},
+        {pad.left, RETRO_DEVICE_ID_JOYPAD_LEFT},
+        {pad.right, RETRO_DEVICE_ID_JOYPAD_RIGHT},
+        {pad.l1, RETRO_DEVICE_ID_JOYPAD_L},
+        {pad.r1, RETRO_DEVICE_ID_JOYPAD_R},
+        {pad.l2, RETRO_DEVICE_ID_JOYPAD_L2},
+        {pad.r2, RETRO_DEVICE_ID_JOYPAD_R2},
+        {pad.l3 || pad.home, RETRO_DEVICE_ID_JOYPAD_L3},
+        {pad.r3, RETRO_DEVICE_ID_JOYPAD_R3},
+    };
+    uint16_t m = 0;
+    for (const auto& x : b) {
+        if (x.on) {
+            m |= (uint16_t)(1u << x.id);
+        }
+    }
+    return m;
+}
+
 void dbp_input_poll(void) {
     script_poll();
     usb_mouse_poll(&mouse);
+    pad_in = usb_pad_poll(&pad);
     if (direct) {
         l3_tap = false;
         bsp_input_event_t event;
@@ -468,17 +510,29 @@ void dbp_input_poll(void) {
 }
 
 int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
-    (void)index;
     if (port != 0) {
         return 0;
     }
     switch (device & RETRO_DEVICE_MASK) {
         case RETRO_DEVICE_KEYBOARD: return (id < RETROK_LAST && held[id] != 0) ? 1 : 0;
-        case RETRO_DEVICE_JOYPAD:
+        case RETRO_DEVICE_JOYPAD: {
+            const uint16_t m = pad_mask() | (l3_report ? (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_L3) : 0);
             if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
-                return l3_report ? (int16_t)(1 << RETRO_DEVICE_ID_JOYPAD_L3) : 0;
+                return (int16_t)m;
             }
-            return (id == RETRO_DEVICE_ID_JOYPAD_L3 && l3_report) ? 1 : 0;
+            return (id < 16 && (m & (1u << id)) != 0) ? 1 : 0;
+        }
+        case RETRO_DEVICE_ANALOG:
+            if (!pad_in || id > RETRO_DEVICE_ID_ANALOG_Y) {
+                return 0;
+            }
+            if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) {
+                return id == RETRO_DEVICE_ID_ANALOG_X ? pad.lx : pad.ly;
+            }
+            if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT) {
+                return id == RETRO_DEVICE_ID_ANALOG_X ? pad.rx : pad.ry;
+            }
+            return 0;
         case RETRO_DEVICE_MOUSE:
             switch (id) {
                 case RETRO_DEVICE_ID_MOUSE_X: return (int16_t)std::clamp(mouse.dx, -32768, 32767);
@@ -490,7 +544,7 @@ int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned
                 case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return mouse.wheel < 0 ? 1 : 0;
                 default: return 0;
             }
-        default: return 0;  // no analog or pointer
+        default: return 0;  // no pointer
     }
 }
 

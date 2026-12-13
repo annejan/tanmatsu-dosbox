@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "usb/usb_host.h"
+#include <string.h>
 
 static char const TAG[] = "usb-mouse";
 
@@ -83,6 +84,40 @@ void usb_mouse_stop(void) {
     if (badge_hid_deinit() == ESP_OK) {
         bsp_power_set_usb_host_boost_enabled(false);
     }
+}
+
+// A stick byte (128 in the middle) to a libretro axis.
+static int16_t axis(uint8_t v) {
+    int a = ((int)v - 128) * 256;
+    return (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a);
+}
+
+bool usb_pad_poll(usb_pad_t* p) {
+    static bool seen;
+    memset(p, 0, sizeof(*p));
+    if (!started) {
+        return false;
+    }
+    badge_hid_state_t state;
+    badge_hid_take_state(&state, false, true);
+    if (!state.gamepad_seen) {
+        seen = false;
+        return false;
+    }
+    const gamepad_report_t* g = &state.gamepad;
+    if (!seen) {
+        ESP_LOGI(TAG, "Gamepad: %s %s (%04x:%04x)", state.manufacturer, state.product, state.vid, state.pid);
+        seen = true;
+    }
+    // What is held now. A press and release between two frames is lost:
+    // gamepad_pressed counts usage numbers, which the names do not map back to.
+    p->a = g->buttons.a, p->b = g->buttons.b, p->x = g->buttons.x, p->y = g->buttons.y;
+    p->select = g->buttons.select, p->start = g->buttons.start, p->home = g->buttons.home;
+    p->l1 = g->buttons.l1, p->r1 = g->buttons.r1, p->l2 = g->buttons.l2 || g->lt > 128;
+    p->r2 = g->buttons.r2 || g->rt > 128, p->l3 = g->buttons.l3, p->r3 = g->buttons.r3;
+    p->up = g->dpad_up, p->down = g->dpad_down, p->left = g->dpad_left, p->right = g->dpad_right;
+    p->lx = axis(g->lx), p->ly = axis(g->ly), p->rx = axis(g->rx), p->ry = axis(g->ry);
+    return true;
 }
 
 bool usb_mouse_poll(usb_mouse_t* m) {

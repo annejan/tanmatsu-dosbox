@@ -21,7 +21,12 @@ supported.
   pictures a second. Quake shows its first level at about 17% speed, with
   8 MB of memory; 16 MB does not fit.
 - A USB mouse works in both engines, tested with Wolfenstein 3D and Doom.
-  There is no joystick yet.
+- A USB gamepad (not yet tested on the badge). In DOSBox Pure it is the
+  libretro pad: its pad mapper makes it the DOS joystick or keys, with its
+  own mapping for the games it knows. L3 or the pad's home button opens its
+  menu. In tiny386, which has no game port, the pad sends keys: d-pad and
+  left stick the arrows, A Ctrl, B Space, X Alt, Y Shift, Start Enter,
+  Select Esc, L1 Tab, R1 Y.
 - A second engine, tiny386 with tab5-pc's x86-to-RISC-V translator, runs a
   FreeDOS PC. It is experimental: see "The FreeDOS PC" below.
 
