@@ -7,7 +7,7 @@ Bring your own DOS games. This repository and the app have no games.
 
 ## Status
 
-Version 0.2.0. Work in progress, tested on a Tanmatsu. The Konsool is not
+Version 0.3.0. Work in progress, tested on a Tanmatsu. The Konsool is not
 supported.
 
 - DOSBox has no x86 recompiler for the ESP32-P4. The emulated PC runs on
@@ -19,7 +19,7 @@ supported.
   show fewer in busy scenes.
 - Doom runs on the badge at about 29% of its full speed, with 2 to 3
   pictures a second. Quake shows its first level at about 17% speed, with
-  8 MB of memory; 16 MB does not fit.
+  16 MB of memory.
 - A USB mouse works in both engines, tested with Wolfenstein 3D and Doom.
 - A USB gamepad (not yet tested on the badge). In DOSBox Pure it is the
   libretro pad: its pad mapper makes it the DOS joystick or keys, with its
@@ -32,12 +32,13 @@ supported.
 
 Releases: each `v*` tag on GitHub gets the release build,
 `dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. Version 0.2.0 is
-proposed for the badge's app repository:
-[Nicolai-Electronics/app-repository#295](https://github.com/Nicolai-Electronics/app-repository/pull/295).
+in the badge's app repository
+([Nicolai-Electronics/app-repository#295](https://github.com/Nicolai-Electronics/app-repository/pull/295)).
 
 ## What the emulated PC has
 
-- 8 MB of RAM.
+- 8 MB of RAM. Set 16 MB in the DOSBox Pure menu (Fn + Esc) for games
+  that need more, such as Quake.
 - SVGA (S3) with 1 MB of video memory: all VGA modes and VESA 640x480 with
   256 colours.
 - A Sound Blaster 16 with AdLib (OPL) music.
