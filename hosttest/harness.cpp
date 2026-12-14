@@ -1,3 +1,4 @@
+#include <map>
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
@@ -45,6 +46,10 @@
 
 // Counters of the patched TLB (dbp_tlb.h). Weak: the upstream build has none.
 extern uint32_t dbp_tlb_claims __attribute__((weak));
+// TLB_DUMP=1: which linear pages hold a hashed slot at the end, per 1 MB.
+// The layout of dbp_tlb.h's DBP_TLBSlot; the builds with 65536 slots only.
+struct HarnessTLBSlot { uint32_t tag; void *read, *write, *rh, *wh; uint32_t phys_page; };
+extern HarnessTLBSlot dbp_tlb_slots[65536] __attribute__((weak));
 extern uint32_t dbp_tlb_evictions __attribute__((weak));
 // From the core (paging.cpp): to show that a game really runs with paging.
 bool PAGING_Enabled(void);
@@ -448,6 +453,12 @@ int main(int argc, char **argv) {
     fprintf(stderr, "paging on in %u of %u frames\n", paging_frames, frames);
     if (&dbp_tlb_claims && &dbp_tlb_evictions)
         fprintf(stderr, "tlb: %u claims, %u evictions\n", dbp_tlb_claims, dbp_tlb_evictions);
+    if (getenv("TLB_DUMP") && &dbp_tlb_slots) {
+        std::map<uint32_t, unsigned> mb;
+        for (const HarnessTLBSlot &t : dbp_tlb_slots)
+            if (t.tag != 0xFFFFFFFFu) mb[t.tag >> 8]++;
+        for (const auto &m : mb) fprintf(stderr, "tlb page MB %4u: %u pages\n", m.first, m.second);
+    }
 
     retro_unload_game();
     retro_deinit();
