@@ -33,7 +33,9 @@ supported.
 Releases: each `v*` tag on GitHub gets the release build,
 `dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. Version 0.2.0 is
 in the badge's app repository
-([Nicolai-Electronics/app-repository#295](https://github.com/Nicolai-Electronics/app-repository/pull/295)).
+([Nicolai-Electronics/app-repository#295](https://github.com/Nicolai-Electronics/app-repository/pull/295));
+0.3.0 is proposed in
+[#311](https://github.com/Nicolai-Electronics/app-repository/pull/311).
 
 ## What the emulated PC has
 
