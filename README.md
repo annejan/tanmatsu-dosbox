@@ -40,8 +40,8 @@ supported. `CHANGELOG.md` says what each version changed.
 
 Releases: each `v*` tag on GitHub gets the release build,
 `dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. The badge's app
-repository has version 0.3.0
-([Nicolai-Electronics/app-repository#311](https://github.com/Nicolai-Electronics/app-repository/pull/311)).
+repository has version 0.4.0
+([Nicolai-Electronics/app-repository#426](https://github.com/Nicolai-Electronics/app-repository/pull/426)).
 
 ## What the emulated PC has
 
