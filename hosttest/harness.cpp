@@ -19,6 +19,12 @@
 //                   (a fresh one is made and removed for each run)
 //   -O key=value    core option (adds to or replaces the defaults below)
 //   -v              print the core's log
+//   -p F:S          stand still for S seconds of the PC's clock before frame
+//                   F, as the badge does while its menu shows: the hashes
+//                   must be the same as without it
+//   -r              keep the DOS frame rate by the PC's clock, as the badge's
+//                   sound does (for runs with dosbox_pure_cycles=max)
+//   -c N            print the core's cycles per millisecond every N frames
 //
 // The core's time sources that reach the emulated machine (time(),
 // gettimeofday(): CMOS clock, BIOS tick count, file dates) are fixed in
@@ -53,6 +59,8 @@ extern HarnessTLBSlot dbp_tlb_slots[65536] __attribute__((weak));
 extern uint32_t dbp_tlb_evictions __attribute__((weak));
 // From the core (paging.cpp): to show that a game really runs with paging.
 bool PAGING_Enabled(void);
+// The core's speed, cycles per millisecond (include/cpu.h): for -c.
+extern int32_t CPU_CycleMax;
 
 // The badge's patch (esc-to-list): Esc in the start menu leaves to the list of
 // games. The harness has no list; nothing to do.
@@ -79,8 +87,15 @@ std::vector<Option> options = {
     {"dosbox_pure_midi", "disabled"},
     {"dosbox_pure_voodoo", "off"},
 };
+struct Pause {
+    unsigned frame, seconds;
+};
+
 std::vector<KeyPress> presses;
 std::vector<unsigned> shots;
+std::vector<Pause> pauses;
+bool real_time;
+unsigned cycles_every;
 std::string out_dir = ".";
 std::string tmp_parent = "/tmp";
 std::string run_dir;
@@ -338,7 +353,7 @@ double now_seconds(void) {
 
 void usage(void) {
     fprintf(stderr, "usage: harness [-n frames] [-k frame:key[:hold]]... [-s frame]... [-o dir] [-t dir] "
-                    "[-O key=value]... [-v] <content>\n");
+                    "[-O key=value]... [-p frame:seconds]... [-r] [-c frames] [-v] <content>\n");
     exit(2);
 }
 
@@ -347,7 +362,7 @@ void usage(void) {
 int main(int argc, char **argv) {
     unsigned frames = 3000;
     int c;
-    while ((c = getopt(argc, argv, "n:k:s:o:t:O:v")) != -1) {
+    while ((c = getopt(argc, argv, "n:k:s:o:t:O:p:rc:v")) != -1) {
         switch (c) {
         case 'n': frames = (unsigned)atoi(optarg); break;
         case 'k': {
@@ -371,6 +386,14 @@ int main(int argc, char **argv) {
             if (!found) options.push_back({key, value});
             break;
         }
+        case 'p': {
+            unsigned f = 0, secs = 0;
+            if (sscanf(optarg, "%u:%u", &f, &secs) != 2) usage();
+            pauses.push_back({f, secs});
+            break;
+        }
+        case 'r': real_time = true; break;
+        case 'c': cycles_every = (unsigned)atoi(optarg); break;
         case 'v': verbose = true; break;
         default: usage();
         }
@@ -425,7 +448,27 @@ int main(int argc, char **argv) {
 
     unsigned paging_frames = 0;
     double start = now_seconds();
+    double next_frame = start, stood_still = 0;
     for (frame = 0; frame < frames; frame++) {
+        for (const Pause &p : pauses) {
+            if (p.frame == frame) {
+                // The frontend does not call retro_run: the emulation thread
+                // ends the frame it is in and waits.
+                fprintf(stderr, "frame %u: standing still for %u s, cycles %d\n", frame, p.seconds, (int)CPU_CycleMax);
+                sleep(p.seconds);
+                stood_still += p.seconds;
+                next_frame = now_seconds();
+            }
+        }
+        if (real_time) {
+            const double now = now_seconds();
+            if (next_frame > now) usleep((useconds_t)((next_frame - now) * 1e6));
+            next_frame += 1.0 / av.timing.fps;
+            if (next_frame < now) next_frame = now; // behind: do not run to catch up
+        }
+        if (cycles_every && frame % cycles_every == 0)
+            fprintf(stderr, "frame %u at %.2f s: cycles %d\n", frame, now_seconds() - start - stood_still,
+                    (int)CPU_CycleMax);
         wait_for_emulation_thread();
         // The emulation thread is at the end of its frame: reading the core
         // and queueing keys now is the same on every run.
@@ -438,7 +481,7 @@ int main(int argc, char **argv) {
         for (unsigned s : shots)
             if (s == frame && !last_pixels.empty()) write_ppm(frame);
     }
-    double secs = now_seconds() - start;
+    double secs = now_seconds() - start - stood_still;
     fprintf(hashes, "audio %llu frames %016llx\n", (unsigned long long)audio_frames,
             (unsigned long long)audio_hash);
     fclose(hashes);
