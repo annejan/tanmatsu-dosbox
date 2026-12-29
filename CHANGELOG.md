@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (revision 5)
+## 0.4.0 (revision 5), 2026-12-29
 
 A list of games and a menu in a game: the menu of the Mega Drive, Amiga and
 Super Nintendo apps, from the port kit.
