@@ -17,7 +17,10 @@ import subprocess
 import sys
 
 PARTS = 4
-PAGE_MS = 300  # a step or a page turn in the list
+# A step or a page turn in the list. The script holds a key for 60 ms and
+# then looks: a page that shows in that time measures as 59 or 60 ms. A
+# letter has no hold, and measures in steps of 10 ms.
+PAGE_MS = 300
 STILL_S = 60  # a menu that showed for longer is a stand-still test
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOT2PNG = os.path.join(HERE, "..", "..", "port-kit", "tools", "shot2png.py")
@@ -177,7 +180,7 @@ def main():
     check(any("part %d ends: the app leaves to the launcher" % PARTS in line for line in lines), "the last part leaves to the launcher")
 
     for line in lines:
-        m = re.search(r"(t:\w+): the page shows after (\d+) ms", line)
+        m = re.search(r"(t:\S+): the page shows after (\d+) ms", line)
         if m:
             check(int(m.group(2)) <= PAGE_MS, f"{m.group(1)} in the list: {m.group(2)} ms (limit {PAGE_MS})")
         m = re.search(r"the list shows: (\d+) rows(.*)", line)
@@ -208,7 +211,9 @@ def main():
         if not os.path.exists(source):
             check(False, f"{name} is not in {folder}")
             continue
-        subprocess.run([sys.executable, SHOT2PNG, source], check=True)
+        made = subprocess.run([sys.executable, SHOT2PNG, source], capture_output=True, text=True)
+        if made.returncode != 0:
+            check(False, f"{name} is not a whole picture: {made.stderr.strip() or made.stdout.strip()}")
     stray = sorted(set(os.path.basename(p) for p in glob.glob(os.path.join(folder, "shot-*.raw"))) - set(wanted))
     if stray:
         print("         not named in the record: " + " ".join(stray))
