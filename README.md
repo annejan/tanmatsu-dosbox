@@ -7,8 +7,8 @@ Bring your own DOS games. This repository and the app have no games.
 
 ## Status
 
-Version 0.3.0. Work in progress, tested on a Tanmatsu. The Konsool is not
-supported.
+Version 0.4.0. Work in progress, tested on a Tanmatsu. The Konsool is not
+supported. `CHANGELOG.md` says what each version changed.
 
 - DOSBox has no x86 recompiler for the ESP32-P4. The emulated PC runs on
   DOSBox's interpreter, with the "simple" CPU core.
@@ -32,8 +32,8 @@ supported.
   FreeDOS PC. It is experimental: see "The FreeDOS PC" below.
 
 Releases: each `v*` tag on GitHub gets the release build,
-`dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. Version 0.3.0 is
-in the badge's app repository
+`dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. The badge's app
+repository has version 0.3.0
 ([Nicolai-Electronics/app-repository#311](https://github.com/Nicolai-Electronics/app-repository/pull/311)).
 
 ## What the emulated PC has

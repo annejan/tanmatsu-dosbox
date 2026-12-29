@@ -1,0 +1,64 @@
+# Changelog
+
+## 0.4.0 (revision 5)
+
+A list of games and a menu in a game: the menu of the Mega Drive, Amiga and
+Super Nintendo apps, from the port kit.
+
+- **The power button opens a menu in a game.** It went straight back to the
+  list of games before. The rows: Back to the game, Options, Other game
+  (saves, back to the list), Leave (saves, back to the launcher). The power
+  button closes the menu again from every page.
+- **Options:** Volume, kept for the next start; DOSBox menu, which opens
+  DOSBox Pure's own menu (the tiny386 PC has no such row); Keys, a page that
+  says what the badge's keys and a gamepad do.
+- **Keys, gamepad or mouse, each alone.** A USB gamepad opens the menu with
+  Home, or Select with Start; a USB mouse with a click of its wheel. No key
+  of the keyboard is taken from DOS.
+- **The game stands still** while the menu shows, and goes on where it was:
+  the picture, the music and the game's timers. Measured on a Tanmatsu with
+  Wolfenstein 3D: after 183 s in the menu DOSBox Pure ran its 70 frames a
+  second again at once; after 122 s the tiny386 PC took its 700 timer
+  interrupts a second again at once.
+- **The list of games** is the menu's list: Left and Right turn a page, Home
+  and End go to the first and last game, a letter goes to the next name that
+  begins with it. It still starts at the game of last time and holds 256
+  games.
+- The app is one page of AppFS smaller (41, was 42): the menu's pages took
+  the place of pax-gfx.
+
+Changed habits:
+
+- The power button no longer leaves a game by itself: choose Other game or
+  Leave in the menu.
+- A gamepad's Home button opens the app's menu, not DOSBox Pure's. A click
+  of the left stick (L3) and Fn + Esc still open DOSBox Pure's menu.
+- A click of the mouse's wheel opens the menu. It no longer reaches DOS as
+  the middle button.
+
+Unchanged: the games in `/dosbox`, the saves in `/dosbox/.saves`, the FreeDOS
+PC in `/dosbox/freedos`, DOSBox Pure's options, the last game.
+
+Under the hood: `espressif/usb` 1.7.0 (was 1.6.1). A test build that plays
+scripts from the card (`make build TEST=1`, `tools/badgetest`) and a PC test
+of every menu page by keys, gamepad and mouse (`make -C hosttest menutest`).
+
+## 0.3.0 (revision 4), 2026-12-15
+
+- A USB gamepad in both engines.
+- About 3.6 MB more PSRAM for DOSBox Pure: Quake starts with 16 MB.
+- Faster: the VGA status read without double arithmetic, and a second direct
+  TLB window where a DPMI host puts its memory.
+
+## 0.2.0 (revision 3), 2026-12-13
+
+- A USB mouse in both engines, and USB keyboards.
+- The power button in a game goes back to the list of games. So does Esc in
+  DOSBox Pure's start menu.
+- The FreeDOS disk has the mouse driver CTMOUSE and loads it at start.
+- No crash when DOSBox runs out of PSRAM.
+
+## 0.1.0 (revision 2), 2026-12-12
+
+- DOSBox Pure, and a FreeDOS PC on tiny386 with tab5-pc's translator
+  (experimental).

@@ -36,6 +36,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = [
     "README.md",
+    "CHANGELOG.md",
     "tools/t386/README.md",
     "tools/badgetest/README.md",
     "tools/badgetest/*.txt",
