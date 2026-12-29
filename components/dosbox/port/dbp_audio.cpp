@@ -15,6 +15,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "testplay.h"
 #include "tpk_audio_ring.h"
 
 static const char TAG[] = "dbp_audio";
@@ -78,6 +79,7 @@ static void flush(uint32_t frames) {
     if (frames == 0) {
         return;
     }
+    testplay_sound(out_buf, frames);
     const int64_t t0 = esp_timer_get_time();
     tpk_audio_ring_write(out_buf, frames);
     wait_us += (uint64_t)(esp_timer_get_time() - t0);

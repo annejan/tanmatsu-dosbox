@@ -1,0 +1,8 @@
+240
+" Part 4: the list after the unpack, the DOS prompt, and Leave
+volume=60
+list? shot
+home enter
+play?60 6s shot
+@d @i @r @enter 3s shot
+power menu? shot down*3 enter

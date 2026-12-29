@@ -75,6 +75,14 @@ typedef struct {
 
 void dbp_video_get_stats(dbp_video_stats_t* out);
 
+/// A picture for the app's menu to draw into (pages_set_source()): one of
+/// the three, not the game's last, not on its way to the panel. May wait.
+uint16_t* dbp_video_menu_picture(void);
+/// The menu closed: the game's pixel shape and its last picture again.
+void dbp_video_menu_closed(void);
+/// The PPA wrote the last picture, not the CPU (for tpk_display_dump()).
+bool dbp_video_last_by_ppa(void);
+
 // ---- dbp_input.cpp ----
 
 /// Start the drain task on the BSP queue. False if it could not start: the
@@ -93,9 +101,23 @@ void dbp_input_set_script(const char* text);
 /// libretro input_state.
 int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned id);
 
+/// The app's menu is asked for: the power button, the gamepad's Home or its
+/// Select with Start, a click of the mouse's wheel.
+bool dbp_input_menu_wanted(void);
+/// For how long it has been asked for and is not open, in microseconds; 0
+/// when it is not asked for.
+int64_t dbp_input_menu_waits_us(void);
+/// The menu opens: every key that DOS holds is let go, and the menu reads the
+/// BSP's queue until dbp_input_menu_end(). Frontend task.
+void dbp_input_menu_begin(void);
+/// The menu closed. `dosbox_menu`: DOSBox Pure's own menu opens in the next
+/// frame, as with Fn+Esc.
+void dbp_input_menu_end(bool dosbox_menu);
+
 // ---- dbp_tanmatsu.cpp ----
 
-/// The power button was pressed (from the drain task).
+/// Esc in DOSBox Pure's start menu, or the end of a run without a human: to
+/// the list of games.
 void dbp_request_leave(void);
 
 /// Called by the drain task now and then: leaves on its own when the

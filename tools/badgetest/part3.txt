@@ -1,0 +1,14 @@
+300
+" Part 3, the list: the game of last time is chosen; 250 more files; a game that is a folder shows DOSBox Pure's start menu
+volume=60
+list? shot
+t:down t:down t:right t:right t:left shot
+t:end shot t:home shot
+" The letter K jumps to keen4
+t:'k shot enter
+unfill
+play?60 4s shot
+" The app's menu over DOSBox Pure's start menu, and back
+power menu? shot enter play? 1s shot
+" Esc in DOSBox Pure's start menu goes back to the list
+@esc

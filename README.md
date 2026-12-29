@@ -23,10 +23,11 @@ supported.
 - A USB mouse works in both engines, tested with Wolfenstein 3D and Doom.
 - A USB gamepad (not yet tested on the badge). In DOSBox Pure it is the
   libretro pad: its pad mapper makes it the DOS joystick or keys, with its
-  own mapping for the games it knows. L3 or the pad's home button opens its
-  menu. In tiny386, which has no game port, the pad sends keys: d-pad and
-  left stick the arrows, A Ctrl, B Space, X Alt, Y Shift, Start Enter,
-  Select Esc, L1 Tab, R1 Y.
+  own mapping for the games it knows. L3 (a click of the left stick) opens
+  its menu. In tiny386, which has no game port, the pad sends keys: d-pad
+  and left stick the arrows, A Ctrl, B Space, X Alt, Y Shift, Start Enter,
+  Select Esc, L1 Tab, R1 Y. In both engines Home, or Select with Start,
+  opens the app's menu.
 - A second engine, tiny386 with tab5-pc's x86-to-RISC-V translator, runs a
   FreeDOS PC. It is experimental: see "The FreeDOS PC" below.
 
@@ -64,8 +65,8 @@ dosbox/
 The list shows folders and files that end in `.zip`, `.dosz`, `.exe`,
 `.com`, `.bat`, `.iso`, `.cue`, `.img`, `.ima`, `.vhd` or `.m3u`. `.chd`
 images do not work. Names that start with a dot do not show. The list shows
-at most 256 games. "DOS prompt (no game)" starts DOS with an empty C: and DOSBox Pure's start
-menu.
+at most 256 games. "DOS prompt" starts DOS with an empty C: and DOSBox
+Pure's start menu.
 
 What the games write:
 
@@ -76,9 +77,9 @@ What the games write:
   into its own folder. Keep a copy of the folder.
 - The DOS prompt: `/dosbox/.saves/DOSBox-pure.pure.zip`.
 
-Leave a game with the power button: then DOSBox Pure writes the save zip,
-and the app goes back to the list of games. DOSBox
-Pure keeps its own files in `/dosbox/.system/`.
+Leave a game through the menu (the power button): "Other game" goes back to
+the list of games, "Leave" to the launcher. DOSBox Pure writes the save zip
+first. DOSBox Pure keeps its own files in `/dosbox/.system/`.
 
 Debug builds also write these files in `/dosbox`:
 
@@ -99,10 +100,9 @@ boots FreeDOS 1.4 from a disk image.
 - The app comes with the engine (`t386.plg`), the BIOS images and a packed
   FreeDOS disk. They are in the app's folder, `/apps/com.annejan.dosbox` on
   the SD card.
-- The list shows `freedos/ (tiny386 PC, new: unpacks 32 MB)`. The first
-  start unpacks the disk to `/dosbox/freedos/hda.img` and writes
-  `/dosbox/freedos/tiny386.ini`. Then the list shows
-  `freedos/ (tiny386 PC)`.
+- The list shows `freedos` with "new PC". The first start unpacks the disk
+  (32 MB) to `/dosbox/freedos/hda.img` and writes
+  `/dosbox/freedos/tiny386.ini`. Then the list shows `freedos` with "PC".
 - FreeDOS loads the mouse driver CTMOUSE for a USB mouse, then starts at
   the `C:\>` prompt. If there is a `C:\RUN.BAT`, it runs at start.
 - To put games on C:, copy them into the disk image on a PC. On Linux:
@@ -110,27 +110,47 @@ boots FreeDOS 1.4 from a disk image.
   `sudo mount -o loop,offset=32256 hda.img /mnt`. Then put `hda.img` back.
 - Any folder in `/dosbox` with a `tiny386.ini` is a tiny386 PC. The ini
   names the BIOS images and up to four disk images (`hda` to `hdd`).
-- Fn and the power button work as in DOSBox. There is no menu.
-  The power button goes back to the list of games.
+- Fn and the power button work as in DOSBox. The menu has no row for
+  DOSBox Pure's menu here.
 
 The engine is a plugin: it works only with the app binary of the same
 build. The app says so when the plugin is missing or from another build.
 
 ## Keys
 
-In the game list:
+The list of games and the menu work with the badge's keys, with a USB
+gamepad and with a USB mouse. Each can do everything alone.
 
-| Key | Action |
-|---|---|
-| Up, Down | Select a game |
-| Left, Right | One page up or down |
-| Enter, any space bar | Start the game |
-| Esc, power button | Back to the launcher |
+| Action | Badge | Gamepad | Mouse |
+|---|---|---|---|
+| Another row | Up, Down | D-pad or left stick | Move, or the wheel |
+| A page up or down in a long list | Left, Right | Left, right | |
+| The first or last row | Home, End (Fn + Left, Fn + Right) | | |
+| The next name with this letter | The letter | | |
+| Choose | Enter, any space bar | Bottom button | Left button |
+| Back | Esc | Right button | Right button |
+| The page with the keys | F1 | | |
 
-The list starts at the game you chose last time.
+The list starts at the game you chose last time. Back in the list goes to
+the launcher, and so does the power button.
 
 When a game has more than one program, DOSBox Pure shows a list of them.
 Esc there goes back to the list of games.
+
+In a game, the power button opens the menu. So does Home on a gamepad (or
+Select with Start), and a click of a mouse's wheel. The game stands still
+while the menu shows, and goes on where it was.
+
+| Row | What it does |
+|---|---|
+| Back to the game | The power button does this too, from any page |
+| Options | Volume (kept for the next start), DOSBox menu, Keys |
+| Other game | Saves, and goes back to the list of games |
+| Leave | Saves, and goes back to the launcher |
+
+"DOSBox menu" opens DOSBox Pure's own menu: its on-screen keyboard, the
+gamepad's buttons, a restart of DOS, the core options. Fn + Esc and L3 open
+it from the game too.
 
 In DOS:
 
@@ -147,7 +167,7 @@ In DOS:
 | Fn + P | Pause |
 | Fn + Esc | DOSBox Pure's menu and on-screen keyboard |
 | Volume keys | Volume up or down by 10 (of 100) for each press |
-| Power button | Save, and back to the list of games |
+| Power button | The menu |
 
 The logo key works as Fn too.
 
@@ -230,11 +250,31 @@ volume 30
   - `volume <0-100>`: the volume. Without this line, the run starts at 15%.
 - Key names: `enter`, `space`, `esc`, `up`, `down`, `left`, `right`,
   `ctrl`, `alt`, `shift`, `tab`, `backspace`, `a` to `z`, `0` to `9`, `f1`
-  to `f12`.
+  to `f12`. `menu` opens the app's menu, as the power button does.
 
 The app renames the file to `autorun-done.txt` before the game starts. Thus
 a crash does not start the same run again. The lines after line 2 can have
 at most 2047 bytes.
+
+## A test with nobody at the badge
+
+`make build TEST=1` makes a build that plays a script by itself: it presses
+the badge's keys, waits for the menu or the game, and writes down what
+happened. It has its own name in AppFS (`test.dosbox`, "DOSBox TEST") and
+its own folder on the card, `/sd/dosbox-test`, for the games, the scripts
+and the results. So it stands next to the app and uses none of its files.
+The speaker is silent while a script plays, unless the script says
+`volume=60`.
+
+- The scripts are `part1.txt`, `part2.txt` and so on in that folder. "Other
+  game" starts the app again: each start plays the next part.
+  `components/dosmenu/testplay.c` says what a script can do.
+- `tools/badgetest/` has the scripts of the menu's test and says which
+  files they need. `tools/badgetest/check.py` reads the result.
+- Without a script the build is the app, with sound: a person can try it.
+- A gamepad and a mouse cannot be played this way. `make -C hosttest
+  menutest` plays every page of the menu on a PC by the keys, by a gamepad
+  and by a mouse.
 
 ## Profiler (debug builds only)
 
@@ -298,8 +338,8 @@ uses the "normal" CPU core at a fixed 10000 cycles, not the badge's
   tanmatsu-descent).
 - The emulation runs on core 0. Picture conversion and display run on
   core 1.
-- Shared badge code (display, sound, SD log, crash report, profiler) comes
-  from [tanmatsu-port-kit](https://github.com/annejan/tanmatsu-port-kit),
+- Shared badge code (display, sound, menu, SD log, crash report, profiler)
+  comes from [tanmatsu-port-kit](https://github.com/annejan/tanmatsu-port-kit),
   a submodule in `port-kit`.
 
 ## Credits
@@ -309,6 +349,9 @@ uses the "normal" CPU core at a fixed 10000 cycles, not the badge's
   https://codeberg.org/schelling/dosbox-pure.
 - The libretro API and libretro-common: the libretro team,
   https://www.libretro.com.
+- The font Saira of the menu: The Saira Project Authors,
+  https://github.com/Omnibus-Type/Saira; its pixels: pax-gfx by Julian
+  Scheffers.
 - The Tanmatsu, its BSP, launcher and badgelink: badge.team.
 - The build scaffold: Nicolai Electronics' tanmatsu-template.
 - ESP-IDF and the PPA driver: Espressif Systems.
@@ -324,12 +367,14 @@ uses the "normal" CPU core at a fixed 10000 cycles, not the badge's
 | libretro-common (in DOSBox Pure) | MIT |
 | stb_vorbis (in DOSBox Pure) | MIT or the Unlicense |
 | Port code (`components/dosbox/port`, `components/dosbox/patch`, `main/main.c`, `hosttest/harness*`, `tools`) | GPL-3.0-or-later |
+| The app's menu and its tests (`components/dosmenu`, `hosttest/menutest.c`, `tools/badgetest/check.py`, `tools/check-page-tail.py`) | MIT |
 | PPA driver with 8-bit input (`components/esp_driver_ppa`) | Apache-2.0 |
 | tiny386 (`components/t386/tiny386`), in `t386.plg` | BSD-3-Clause |
 | tab5-pc (`components/t386/tab5-pc`), in `t386.plg` | MIT |
 | SeaBIOS and SeaVGABIOS (`assets/t386/bios.bin`, `vgabios.bin`, from tiny386's release) | LGPL-3.0-only |
 | FreeDOS 1.4 Lite (the packed disk, `hda.img.z`, made by `make assets`) | GPL-2.0-or-later, and other free licences for some of its programs |
 | tanmatsu-port-kit (`port-kit`) | Per component: GPL-3.0-or-later, MIT, BSD-2-Clause |
+| The menu's letters: Saira Regular, by way of pax-gfx (`port-kit/components/tpk_menu/src/tpk_menu_font.c`) | OFL-1.1 and MIT |
 | Build files and scripts (`Makefile`s, `CMakeLists.txt` files, `linker.lf`, `hosttest/core.mk`, `hosttest/run_tests.sh`), configuration, metadata, icons | CC0-1.0 |
 
 The app binary also contains ESP-IDF, the badge.team BSP and the

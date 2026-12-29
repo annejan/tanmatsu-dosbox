@@ -8,6 +8,14 @@
 // the picture onto the panel from core 0, the badge's keyboard, the sound
 // to the speaker, a key script for runs without a human and a heartbeat
 // with the guest's instructions per second.
+//
+// The app's menu (the power button; Home or Select with Start on a gamepad;
+// a click of a mouse's wheel) makes the PC stand still: its task and the
+// sound task wait, and the PC's clock, get_uticks(), stands still with them.
+// All of the PC's time comes from that one clock (the timer chip, the
+// keyboard, the picture's retrace), so the game goes on as if nothing
+// happened. The menu draws into the PC's picture, which is drawn again
+// in full afterwards: the app has no other picture to spare.
 
 #include "usb_mouse.h"
 #include <stddef.h>
@@ -27,6 +35,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "gamemenu.h"
+#include "pages.h"
+#include "testplay.h"
 #include "tpk_audio.h"
 #include "tpk_audio_ring.h"
 #include "tpk_display.h"
@@ -43,8 +54,12 @@ static const char* TAG = "t386";
 
 // ---- the platform layer (pc.h) --------------------------------------------
 
+// The PC's clock: the badge's, less the time that the PC stood still for
+// the menu. 32 bits, as the PC counts.
+static atomic_uint stood_still;
+
 uint32_t get_uticks(void) {
-    return (uint32_t)esp_timer_get_time();
+    return (uint32_t)esp_timer_get_time() - atomic_load_explicit(&stood_still, memory_order_relaxed);
 }
 
 void* bigmalloc(size_t size) {
@@ -126,6 +141,11 @@ static atomic_uint_fast64_t busy_cycles;  // (64-bit atomics take a lock: fine o
 static atomic_uint irq0_raised, irq0_taken, pc_steps;  // the timer counted (see __wrap_i8259_set_irq)
 static atomic_uint opl_writes;                          // AdLib register writes (__wrap_adlib_write)
 
+// The menu: asked for by the gamepad or the mouse (the PC's task reads
+// them), and the two tasks that wait while it shows.
+static atomic_bool menu_wanted;
+static atomic_bool park, cpu_parked, sound_parked;
+
 // A triple fault: the PC resets, as a board does (tab5_386.ino:1472).
 static void t386_on_shutdown(void) {
     pc->reset_request = 1;
@@ -179,9 +199,17 @@ static uint32_t pad_held(const usb_pad_t* p) {
     return held;
 }
 
-static void pad_to_keys(uint32_t* was) {
-    usb_pad_t p;
-    const uint32_t now     = usb_pad_poll(&p) ? pad_held(&p) : 0;
+// `none`: the PC lets go of all the pad's keys (the menu opens).
+static void pad_to_keys(uint32_t* was, bool none) {
+    static bool menu_was;
+    usb_pad_t   p;
+    const bool  in   = usb_pad_poll(&p);
+    const bool  menu = in && (p.home || (p.select && p.start));
+    if (menu && !menu_was) {
+        atomic_store(&menu_wanted, true);
+    }
+    menu_was               = menu;
+    const uint32_t now     = in && !none && !atomic_load(&menu_wanted) ? pad_held(&p) : 0;
     const uint32_t changed = now ^ *was;
     const size_t   n       = sizeof(pad_keys) / sizeof(pad_keys[0]);
     for (size_t i = 0; changed >> i; i++) {
@@ -205,15 +233,41 @@ static void cpu_task(void* arg) {
         // A USB mouse as the PC's PS/2 mouse and a gamepad as keys, every
         // 5 ms (usb_mouse: the app's; this task is its only caller while the
         // PC runs).
+        if (atomic_load(&park)) {
+            // The menu: the PC lets go of the gamepad's keys and the
+            // mouse's buttons, and stands still until the menu closes.
+            pad_to_keys(&pad_was, true);
+            if (mouse_buttons != 0) {
+                ps2_mouse_event(pc->mouse, 0, 0, 0, 0);
+                mouse_buttons = 0;
+            }
+            atomic_store(&cpu_parked, true);
+            while (atomic_load(&park) && !atomic_load(&stop_flag)) {
+                vTaskDelay(1);
+            }
+            atomic_store(&cpu_parked, false);
+            next_mouse = 0;
+            continue;
+        }
         const int64_t now = esp_timer_get_time();
         if (now >= next_mouse) {
             usb_mouse_t m;
             next_mouse = now + 5000;
-            if (usb_mouse_poll(&m) && (m.dx != 0 || m.dy != 0 || m.wheel != 0 || m.buttons != mouse_buttons)) {
-                ps2_mouse_event(pc->mouse, m.dx, m.dy, -m.wheel, m.buttons);
-                mouse_buttons = m.buttons;
+            if (usb_mouse_poll(&m)) {
+                // A click of the wheel is the menu's, not the PC's
+                static bool wheel_was;
+                const bool  wheel = (m.buttons & 4) != 0;
+                if (wheel && !wheel_was) {
+                    atomic_store(&menu_wanted, true);
+                }
+                wheel_was  = wheel;
+                m.buttons &= 3;
+                if (m.dx != 0 || m.dy != 0 || m.wheel != 0 || m.buttons != mouse_buttons) {
+                    ps2_mouse_event(pc->mouse, m.dx, m.dy, -m.wheel, m.buttons);
+                    mouse_buttons = m.buttons;
+                }
             }
-            pad_to_keys(&pad_was);
+            pad_to_keys(&pad_was, false);
         }
         uint32_t c0, c1;
         asm volatile("csrr %0, mcycle" : "=r"(c0));
@@ -337,7 +391,7 @@ static int parse_keys(const char* keys, key_event_t* ev, int max) {
 // F1-F6 = F7-F12, arrows = PgUp/PgDn/Home/End, Backspace = Del, Tab = Ins,
 // right Shift = CapsLock. What a key became when it went down is kept, so
 // it comes up as the same key whatever Fn does meanwhile. The volume keys
-// set the volume, the power button leaves.
+// set the volume, the power button opens the app's menu.
 
 #define SC_RELEASE 0x80u
 #define SC_FN      0x55
@@ -367,14 +421,7 @@ static int map_fn(int code) {
     }
 }
 
-static void volume_step(int delta) {
-    int volume = tpk_audio_get_volume() + delta;
-    volume     = volume < 0 ? 0 : volume > 100 ? 100 : volume;
-    tpk_audio_set_volume(volume);
-    ESP_LOGI(TAG, "Volume %d%%", volume);
-}
-
-// One event from the BSP. Returns true when the player wants to leave.
+// One event from the BSP. Returns true when the player wants the menu.
 static bool handle_input(const bsp_input_event_t* event) {
     if (event->type == INPUT_EVENT_TYPE_ACTION) {
         return event->args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON && event->args_action.state;
@@ -387,7 +434,7 @@ static bool handle_input(const bsp_input_event_t* event) {
     bool     pressed = (sc & SC_RELEASE) == 0;
     if (code == SC_VOL_UP || code == SC_VOL_DN) {
         if (pressed) {
-            volume_step(code == SC_VOL_UP ? 10 : -10);
+            pages_volume(code == SC_VOL_UP ? 1 : -1);
         }
         return false;
     }
@@ -466,6 +513,14 @@ static void sound_task(void* arg) {
     (void)arg;
     static int16_t out[OUT_CHUNK * 2];
     while (!atomic_load(&sound_stop)) {
+        if (atomic_load(&park)) {
+            // The menu: no sound is made, so the Sound Blaster and the AdLib
+            // stand still with the PC
+            atomic_store(&sound_parked, true);
+            vTaskDelay(1);
+            continue;
+        }
+        atomic_store(&sound_parked, false);
         for (int i = 0; i < OUT_CHUNK; i++) {
             while (mix_frac >= 0x10000) {
                 next_mixer_frame();
@@ -481,6 +536,7 @@ static void sound_task(void* arg) {
             memcpy(capture + 2 * capture_at, out, n * 4);
             capture_at += n;
         }
+        testplay_sound(out, OUT_CHUNK);
         tpk_audio_ring_write(out, OUT_CHUNK);
     }
     atomic_store(&sound_done, true);
@@ -538,6 +594,88 @@ static int conf_ini(void* user, const char* section, const char* name, const cha
     return parse_conf_ini(user, section, name, value);
 }
 
+// The app's menu. The PC and its sound stand still while it shows, and so
+// does the PC's clock: see the top of this file. The keys that the PC holds
+// are let go first: their releases go to the menu, not to the PC.
+static gamemenu_did_t run_menu(const char* dir) {
+    for (int slot = 0; slot < 256; slot++) {
+        if (made[slot] != 0) {
+            put_key(made[slot], false);
+            made[slot] = 0;
+        }
+    }
+    fn_key = fn_logo = false;
+    const int64_t from = esp_timer_get_time();
+    atomic_store(&park, true);
+    for (int i = 0; i < 200 && !(atomic_load(&cpu_parked) && (atomic_load(&sound_parked) || !sound_on)); i++) {
+        vTaskDelay(1);
+    }
+    if (!atomic_load(&cpu_parked)) {
+        ESP_LOGW(TAG, "menu: the PC's task did not stand still in 2 s");
+    }
+    const int64_t parked = esp_timer_get_time();
+    tpk_display_present_wait();
+    const char*           slash = strrchr(dir, '/');
+    const gamemenu_host_t host  = {
+        .game        = slash != NULL ? slash + 1 : dir,
+        .dosbox_menu = false,
+        .volume      = pages_volume,
+    };
+    testplay_in_menu(true);
+    const gamemenu_did_t did = gamemenu_run(&host);
+    ESP_LOGI(TAG, "menu: %d after %.1f s (the PC stood still after %d ms)", (int)did,
+             (esp_timer_get_time() - from) / 1e6, (int)((parked - from) / 1000));
+    if (did == GAMEMENU_OTHER || did == GAMEMENU_LEAVE) {
+        return did;  // the PC stays as it is: the app restarts next
+    }
+    tpk_display_present_wait();
+    // The events of the menu are not the PC's, nor is the button that closed it
+    QueueHandle_t input = NULL;
+    if (bsp_input_get_queue(&input) == ESP_OK && input != NULL) {
+        xQueueReset(input);
+    }
+    usb_mouse_forget();
+    atomic_store(&menu_wanted, false);
+    // The PC's clock goes on from where it stood
+    atomic_fetch_add(&stood_still, (uint32_t)(esp_timer_get_time() - parked));
+    atomic_store(&park, false);
+    testplay_in_menu(false);
+    return did;
+}
+
+#ifdef DOSBOX_TEST
+// A line for the test's record, when its script asks: the counters since
+// the line before.
+static void test_stats(void) {
+    static int64_t  last_us;
+    static long     last_insns;
+    static unsigned last_raised, last_taken, last_opl;
+    static uint32_t last_underruns, last_consumed, last_dropped;
+    const int64_t   now       = esp_timer_get_time();
+    const double    secs      = last_us != 0 ? (now - last_us) / 1e6 : 0.0;
+    const long      insns     = cpui386_get_cycle(pc->cpu);
+    const unsigned  raised    = atomic_load(&irq0_raised), taken = atomic_load(&irq0_taken);
+    const unsigned  opl       = atomic_load(&opl_writes);
+    uint32_t        underruns = 0, consumed = 0;
+    if (sound_on) {
+        tpk_audio_ring_stats(&underruns, &consumed);
+    }
+    testplay_record("stats tiny386: %.2f s, %.2f M instructions/s, timer %.0f/s raised, %.0f/s taken, %.1f/s "
+                    "dropped, AdLib %.0f writes/s, ring %u, underruns %u, sound %.0f frames/s (codec %u Hz), "
+                    "picture %dx%d, PSRAM free %u, internal %u",
+                    secs, secs > 0 ? (insns - last_insns) / secs / 1e6 : 0.0,
+                    secs > 0 ? (raised - last_raised) / secs : 0.0, secs > 0 ? (taken - last_taken) / secs : 0.0,
+                    secs > 0 ? (pit_dropped - last_dropped) / secs : 0.0, secs > 0 ? (opl - last_opl) / secs : 0.0,
+                    (unsigned)(sound_on ? tpk_audio_ring_level() : 0), (unsigned)(underruns - last_underruns),
+                    secs > 0 ? (consumed - last_consumed) / secs : 0.0,
+                    (unsigned)(sound_on ? tpk_audio_ring_rate() : 0), last_pw, last_ph,
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    last_us = now, last_insns = insns, last_raised = raised, last_taken = taken, last_opl = opl;
+    last_underruns = underruns, last_consumed = consumed, last_dropped = pit_dropped;
+}
+#endif
+
 // The plugin's entry (t386_plugin_head.h): t386_tanmatsu_run() in the app
 // loads the plugin and calls this.
 void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
@@ -569,16 +707,18 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     static key_event_t ev[256];
     int                n_ev = parse_keys(keys, ev, 256);
 
-    if (tpk_display_init(FB_W, FB_H) != ESP_OK) {
-        ESP_LOGE(TAG, "display init failed");
-        return;
-    }
+    // The display is the app's (pages_init()), and so is the picture: the
+    // one that the list of games was drawn into, 800x480, of which the PC
+    // uses 720x480. The app's menu draws into it while the PC stands still.
+    tpk_display_present_wait();
     tpk_display_set_pixel_aspect(1.0f);
-    fb = tpk_display_alloc_buffer(FB_W, FB_H);
+    fb = pages_picture();
     if (fb == NULL) {
         ESP_LOGE(TAG, "no frame buffer");
         return;
     }
+    // (The panel keeps the page that says what starts until the PC draws.)
+    memset(fb, 0, (size_t)FB_W * FB_H * 2);
 
     pc = pc_new(redraw, NULL, (u8*)fb, &conf);
     t386_shutdown = t386_on_shutdown;
@@ -598,7 +738,7 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
     }
     // Quiet when nobody is there: unattended runs happen at night too.
     if (seconds != 0) {
-        tpk_audio_set_volume(15);
+        pages_volume_set(15);
     }
     sound_on = tpk_audio_ring_start() == ESP_OK;
     if (sound_on) {
@@ -649,15 +789,39 @@ void t386_plugin_main(const char* ini, unsigned seconds, const char* keys) {
         if (seconds != 0 && ms >= seconds * 1000u) {
             break;
         }
-        bool              leave_now = false;
+        bool              menu = atomic_exchange(&menu_wanted, false);
         bsp_input_event_t event;
         while (input != NULL && xQueueReceive(input, &event, 0) == pdTRUE) {
-            leave_now |= handle_input(&event);
+            menu |= handle_input(&event);
         }
-        if (leave_now) {
-            ESP_LOGI(TAG, "power button: leaving");
-            break;
+        if (menu) {
+            const int64_t        from = esp_timer_get_time();
+            const gamemenu_did_t did  = run_menu(dir);
+            if (did == GAMEMENU_OTHER || did == GAMEMENU_LEAVE) {
+                pages_set_leave(did == GAMEMENU_LEAVE);
+                ESP_LOGI(TAG, "menu: leaving");
+                break;
+            }
+            // The picture again, in full: the menu drew over it. The counts
+            // of the heartbeat and the key script go on from here.
+            const int64_t still = esp_timer_get_time() - from;
+            memset(fb, 0, (size_t)FB_W * FB_H * 2);
+            last_pw = last_ph = 0;
+            vga_refresh(pc->vga, redraw, NULL, 1);
+            present();
+            last_hash   = t386_vga_frame_hash(pc->vga);
+            start      += still;
+            last_stat  += still;
+            next_mix   += still;
+            next_frame  = esp_timer_get_time() + 33333;
+            now         = esp_timer_get_time();
+            ms          = (uint32_t)((now - start) / 1000);
         }
+#ifdef DOSBOX_TEST
+        if (testplay_frame(false)) {
+            test_stats();
+        }
+#endif
         // One key event per 60 ms at most: the guest reads the keyboard
         // once a frame, and a press and release within one frame is lost.
         // A screenshot moves the script's clock on by the time it took.

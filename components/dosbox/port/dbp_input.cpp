@@ -7,6 +7,12 @@
 // (tanmatsu-keen sdl2_events.c:575-600). The power button and the volume keys
 // are handled there too, so they work while the game is busy.
 //
+// The power button asks for the app's menu (dbp_tanmatsu.cpp opens it between
+// two frames). So do the gamepad's Home, or its Select with Start, and a
+// click of the mouse's wheel: each device can open it alone. While the menu
+// shows, it reads the BSP's queue itself (tpk_menu), and the drain task
+// waits.
+//
 // input_poll (first thing in retro_run, on the frontend task) takes the
 // scancodes, turns them into RETROK codes with the Fn layer, and calls the
 // core's keyboard callback. held[] says truthfully which RETROK keys are down:
@@ -15,7 +21,8 @@
 //
 // Fn layer (Fn, or the logo key): F1-F6 = F7-F12, arrows = PgUp/PgDn/Home/End,
 // Backspace = Del, Tab = Ins, right Shift = CapsLock, P = Pause, Esc = the
-// DOS Pure menu (the joypad's L3 on port 0, the only way to open it). What a
+// DOS Pure menu (the joypad's L3 on port 0; the app's menu has a row for it
+// too). What a
 // key became when it went down is kept, so it comes up as the same key
 // whatever Fn does meanwhile (tanmatsu-amiga keys.c fn_made).
 
@@ -32,7 +39,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
-#include "tpk_audio.h"
+#include "pages.h"
 #include "tpk_crashlog.h"
 #include "usb_mouse.h"
 
@@ -66,6 +73,22 @@ static bool     fn_logo = false;
 static bool     l3_held   = false;  // Fn+Esc is down
 static bool     l3_tap    = false;  // Fn+Esc went down since the last poll
 static bool     l3_report = false;  // what the core reads this frame
+static bool     l3_asked  = false;  // the app's menu asked for DOSBox Pure's: one tap
+
+// The app's menu: wanted (since when), and open
+static std::atomic<bool>    menu_wanted{false};
+static std::atomic<int64_t> menu_wanted_us{0};
+static std::atomic<bool>    menu_open{false};
+static std::atomic<bool>    drain_parked{false};  // the drain task leaves the BSP's queue to the menu
+
+static void want_menu(void) {
+    // The time first: who sees the flag (dbp_input_menu_waits_us()) must
+    // not count from the menu before this one
+    if (!menu_wanted.load()) {
+        menu_wanted_us = esp_timer_get_time();
+        menu_wanted    = true;
+    }
+}
 
 // ---- scancode to RETROK ----
 
@@ -342,8 +365,10 @@ struct script_event_t {
     bool     down;
 };
 
-// Not a key: "shot" writes a screenshot (dbp_video_request_shot).
+// Not a key: "shot" writes a screenshot (dbp_video_request_shot), "menu"
+// opens the app's menu as the power button does.
 static const uint16_t SCRIPT_SHOT = 0xFFFF;
+static const uint16_t SCRIPT_MENU = 0xFFFE;
 
 static std::vector<script_event_t> script;
 static size_t                      script_next  = 0;
@@ -391,13 +416,15 @@ void dbp_input_set_script(const char* text) {
         if (got < 2) {
             continue;
         }
-        const uint16_t key = strcasecmp(name, "shot") == 0 ? SCRIPT_SHOT : script_key(name);
+        const uint16_t key = strcasecmp(name, "shot") == 0   ? SCRIPT_SHOT
+                             : strcasecmp(name, "menu") == 0 ? SCRIPT_MENU
+                                                             : script_key(name);
         if (key == 0) {
             ESP_LOGW(TAG, "Key script: no key \"%s\"", name);
             continue;
         }
         const int64_t at = (int64_t)(seconds * 1e6f);
-        if (key == SCRIPT_SHOT) {
+        if (key == SCRIPT_SHOT || key == SCRIPT_MENU) {
             script.push_back({at, key, true});
         } else if (got == 3 && strcasecmp(how, "up") == 0) {
             script.push_back({at, key, false});
@@ -425,6 +452,8 @@ static void script_poll(void) {
         const script_event_t& e = script[script_next++];
         if (e.key == SCRIPT_SHOT) {
             dbp_video_request_shot();
+        } else if (e.key == SCRIPT_MENU) {
+            want_menu();
         } else if (e.down) {
             key_down(e.key);
         } else {
@@ -440,12 +469,15 @@ static usb_mouse_t mouse;
 // A USB gamepad, for RETRO_DEVICE_JOYPAD and RETRO_DEVICE_ANALOG on port 0.
 // DOSBox Pure's pad mapper turns it into the DOS joystick or keys: its
 // own mapping for a game it knows (keyb2joypad.h), arrows and the common
-// keys otherwise. L3 opens its menu, as Fn+Esc does.
+// keys otherwise. L3 opens its menu, as Fn+Esc does. Home, or Select with
+// Start, opens the app's menu.
 static usb_pad_t pad;
 static bool      pad_in;
 
 static uint16_t pad_mask(void) {
-    if (!pad_in) {
+    // The frame in which the menu is asked for: DOS sees every button up,
+    // so the second button of Select with Start does not reach the game.
+    if (!pad_in || menu_wanted.load()) {
         return 0;
     }
     const struct {
@@ -466,7 +498,7 @@ static uint16_t pad_mask(void) {
         {pad.r1, RETRO_DEVICE_ID_JOYPAD_R},
         {pad.l2, RETRO_DEVICE_ID_JOYPAD_L2},
         {pad.r2, RETRO_DEVICE_ID_JOYPAD_R2},
-        {pad.l3 || pad.home, RETRO_DEVICE_ID_JOYPAD_L3},
+        {pad.l3, RETRO_DEVICE_ID_JOYPAD_L3},
         {pad.r3, RETRO_DEVICE_ID_JOYPAD_R3},
     };
     uint16_t m = 0;
@@ -482,8 +514,19 @@ void dbp_input_poll(void) {
     script_poll();
     usb_mouse_poll(&mouse);
     pad_in = usb_pad_poll(&pad);
+    // The app's menu by a gamepad alone and by a mouse alone, on the press
+    static bool    pad_menu_was, mouse_menu_was;
+    const bool     pad_menu   = pad_in && (pad.home || (pad.select && pad.start));
+    const bool     mouse_menu = (mouse.buttons & 4) != 0;
+    if ((pad_menu && !pad_menu_was) || (mouse_menu && !mouse_menu_was)) {
+        want_menu();
+    }
+    pad_menu_was   = pad_menu;
+    mouse_menu_was = mouse_menu;
+    const bool l3_now = l3_asked;
+    l3_asked          = false;
     if (direct) {
-        l3_tap = false;
+        l3_tap = l3_now;
         bsp_input_event_t event;
         while (xQueueReceive(bsp_queue, &event, 0) == pdTRUE) {
             handle_event(&event);
@@ -494,7 +537,7 @@ void dbp_input_poll(void) {
     if (game_queue == NULL) {
         return;
     }
-    l3_tap = false;
+    l3_tap = l3_now;
     const bool was_lost = lost.exchange(false);
     uint32_t   scancode;
     while (xQueueReceive(game_queue, &scancode, 0) == pdTRUE) {
@@ -539,7 +582,7 @@ int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned
                 case RETRO_DEVICE_ID_MOUSE_Y: return (int16_t)std::clamp(mouse.dy, -32768, 32767);
                 case RETRO_DEVICE_ID_MOUSE_LEFT: return (mouse.buttons & 1) ? 1 : 0;
                 case RETRO_DEVICE_ID_MOUSE_RIGHT: return (mouse.buttons & 2) ? 1 : 0;
-                case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (mouse.buttons & 4) ? 1 : 0;
+                case RETRO_DEVICE_ID_MOUSE_MIDDLE: return 0;  // the wheel's click opens the app's menu
                 case RETRO_DEVICE_ID_MOUSE_WHEELUP: return mouse.wheel > 0 ? 1 : 0;
                 case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return mouse.wheel < 0 ? 1 : 0;
                 default: return 0;
@@ -553,13 +596,6 @@ int16_t dbp_input_state(unsigned port, unsigned device, unsigned index, unsigned
 // How long the task waits for an event before it looks at the way out again.
 #define DRAIN_POLL_MS 50
 
-static void volume_step(int delta) {
-    int volume = tpk_audio_get_volume() + delta;
-    volume     = volume < 0 ? 0 : volume > 100 ? 100 : volume;
-    tpk_audio_set_volume(volume);
-    ESP_LOGI(TAG, "Volume %d%%", volume);
-}
-
 static void handle_event(const bsp_input_event_t* event) {
     switch (event->type) {
         case INPUT_EVENT_TYPE_SCANCODE: {
@@ -568,7 +604,7 @@ static void handle_event(const bsp_input_event_t* event) {
             const bool     pressed  = (scancode & SC_RELEASE) == 0;
             if (code == SC_VOL_UP || code == SC_VOL_DN) {
                 if (pressed) {
-                    volume_step(code == SC_VOL_UP ? 10 : -10);
+                    pages_volume(code == SC_VOL_UP ? 1 : -1);
                 }
                 return;
             }
@@ -586,7 +622,7 @@ static void handle_event(const bsp_input_event_t* event) {
         }
         case INPUT_EVENT_TYPE_ACTION:
             if (event->args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON && event->args_action.state) {
-                dbp_request_leave();
+                want_menu();
             }
             return;
         default:
@@ -600,7 +636,19 @@ static void drain_task(void* arg) {
     (void)arg;
     bsp_input_event_t event;
     for (;;) {
+        if (menu_open.load()) {
+            // The menu takes the events itself
+            drain_parked = true;
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        drain_parked = false;
         if (xQueueReceive(bsp_queue, &event, pdMS_TO_TICKS(DRAIN_POLL_MS)) == pdTRUE) {
+            if (menu_open.load()) {
+                // The menu opened while this waited: the event is the menu's
+                xQueueSendToFront(bsp_queue, &event, 0);
+                continue;
+            }
             handle_event(&event);
 #ifndef DOSBOX_RELEASE
             // Only on an event: a call on every poll would hide a stalled
@@ -610,6 +658,41 @@ static void drain_task(void* arg) {
         }
         dbp_leave_watchdog();
     }
+}
+
+// ---- the app's menu ----
+
+bool dbp_input_menu_wanted(void) {
+    return menu_wanted.load();
+}
+
+int64_t dbp_input_menu_waits_us(void) {
+    return menu_wanted.load() && !menu_open.load() ? esp_timer_get_time() - menu_wanted_us.load() : 0;
+}
+
+void dbp_input_menu_begin(void) {
+    menu_open = true;
+    // The drain task lets go of the BSP's queue within its poll time. Not
+    // for ever: it ends when the core does not take its keys.
+    for (int i = 0; i < 200 && !direct && game_queue != NULL && !drain_parked.load(); i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    // DOS must not keep a key down for as long as the menu shows: the keys'
+    // releases go to the menu. What waited in the queue is dropped.
+    if (game_queue != NULL) {
+        xQueueReset(game_queue);
+    }
+    lost = false;
+    release_all();
+}
+
+void dbp_input_menu_end(bool dosbox_menu) {
+    // What the mouse moved in the menu is not for DOS, nor the button that
+    // closed it
+    usb_mouse_forget();
+    l3_asked    = dosbox_menu;
+    menu_wanted = false;
+    menu_open   = false;
 }
 
 bool dbp_input_start(QueueHandle_t queue) {

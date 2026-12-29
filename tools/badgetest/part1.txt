@@ -1,0 +1,28 @@
+600
+" Part 1, DOSBox Pure: Wolfenstein 3D from W.BAT. The game stands still in the menu for 180 s while its music plays.
+volume=60
+list? shot
+home down*3 enter
+play?60
+" Past "Press a key"; a second Enter opens the game's own menu, which has music too
+15s @enter 15s @enter
+15s shot
+stats 5s stats
+power menu? shot
+180s
+enter play?
+stats 1s stats 2s stats 5s stats 5s stats
+shot sound
+" Options: the volume down and up again, the keys, DOSBox Pure's own menu
+power menu? down enter
+volume? left volume? right volume? shot
+down*2 enter shot esc
+up enter
+play? 2s shot
+@+fn @esc @-fn 2s shot
+" The power button closes the menu too, from a page below it
+power menu? down enter 500 power play?
+stats 5s stats
+" A long folder for part 3 (with the games no more than the 256 that the list holds), then Other game
+fill=250
+power menu? down*2 enter

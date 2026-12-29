@@ -20,8 +20,15 @@ later version, which is below. Other parts have their own licences:
 
 - components/esp_driver_ppa: ESP-IDF v6.0.2's PPA driver, with 8-bit input
   added, under the Apache License 2.0.
-- port-kit (tanmatsu-port-kit, a git submodule): GPL-3.0-or-later, MIT and
-  BSD-2-Clause, per component.
+- components/dosmenu, the list of games and the menu in a game, with their
+  tests (hosttest/menutest.c, tools/badgetest/check.py,
+  tools/check-page-tail.py): MIT.
+- port-kit (tanmatsu-port-kit, https://github.com/annejan/tanmatsu-port-kit,
+  a git submodule): GPL-3.0-or-later, MIT and BSD-2-Clause, per component.
+  The letters of its menu are those of the font Saira Regular, Copyright
+  2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira),
+  under the SIL Open Font License 1.1. They come by way of pax-gfx (MIT,
+  Copyright 2021-2023 Julian Scheffers).
 - The tiny386 engine, t386.plg (built from components/t386, which the app
   loads from its folder): tiny386 by Chunhui He
   (https://github.com/hchunhui/tiny386), BSD-3-Clause, "Copyright (c)

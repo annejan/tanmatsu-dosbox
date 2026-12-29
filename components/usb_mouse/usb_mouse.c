@@ -11,11 +11,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "usb/usb_host.h"
+#include <stddef.h>
 #include <string.h>
 
 static char const TAG[] = "usb-mouse";
 
 static volatile bool started;
+// usb_mouse_forget(): for the next poll of the mouse, and of the gamepad
+static volatile bool forget_mouse, forget_pad;
 
 static void usb_mouse_task(void* arg) {
     (void)arg;
@@ -92,8 +95,18 @@ static int16_t axis(uint8_t v) {
     return (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a);
 }
 
+void usb_mouse_forget(void) {
+    forget_mouse = true;
+    forget_pad   = true;
+}
+
+// The buttons of usb_pad_t, from a to right, are bools one after the other
+#define PAD_BUTTONS (offsetof(usb_pad_t, right) + 1)
+_Static_assert(offsetof(usb_pad_t, a) == 0 && offsetof(usb_pad_t, lx) >= PAD_BUTTONS, "the buttons come first");
+
 bool usb_pad_poll(usb_pad_t* p) {
     static bool seen;
+    static bool hidden[PAD_BUTTONS];  // down since the menu closed: not the game's
     memset(p, 0, sizeof(*p));
     if (!started) {
         return false;
@@ -101,7 +114,9 @@ bool usb_pad_poll(usb_pad_t* p) {
     badge_hid_state_t state;
     badge_hid_take_state(&state, false, true);
     if (!state.gamepad_seen) {
-        seen = false;
+        seen       = false;
+        forget_pad = false;  // no pad, so nothing of it is down
+        memset(hidden, 0, sizeof(hidden));
         return false;
     }
     const gamepad_report_t* g = &state.gamepad;
@@ -117,6 +132,15 @@ bool usb_pad_poll(usb_pad_t* p) {
     p->r2 = g->buttons.r2 || g->rt > 128, p->l3 = g->buttons.l3, p->r3 = g->buttons.r3;
     p->up = g->dpad_up, p->down = g->dpad_down, p->left = g->dpad_left, p->right = g->dpad_right;
     p->lx = axis(g->lx), p->ly = axis(g->ly), p->rx = axis(g->rx), p->ry = axis(g->ry);
+    bool* button = &p->a;
+    if (forget_pad) {
+        forget_pad = false;
+        memcpy(hidden, button, sizeof(hidden));
+    }
+    for (size_t i = 0; i < PAD_BUTTONS; i++) {
+        hidden[i] = hidden[i] && button[i];
+        button[i] = button[i] && !hidden[i];
+    }
     return true;
 }
 
@@ -124,7 +148,8 @@ bool usb_mouse_poll(usb_mouse_t* m) {
     static uint32_t sequence;
     static int      x, y, scroll;
     static bool     seen;
-    static uint8_t  held;  // the buttons for polls without a new report
+    static uint8_t  held;    // the buttons for polls without a new report
+    static uint8_t  hidden;  // down since the menu closed: not the game's
 
     m->dx = m->dy = m->wheel = 0;
     m->buttons = held;
@@ -134,8 +159,9 @@ bool usb_mouse_poll(usb_mouse_t* m) {
     badge_hid_state_t state;
     badge_hid_take_state(&state, true, false);
     if (!state.mouse_seen) {
-        seen = false;
-        held = m->buttons = 0;
+        seen         = false;
+        forget_mouse = false;  // no mouse, so nothing of it is down
+        held = hidden = m->buttons = 0;
         return false;
     }
     if (!seen) {
@@ -144,6 +170,17 @@ bool usb_mouse_poll(usb_mouse_t* m) {
         x = state.mouse_x, y = state.mouse_y, scroll = state.mouse_scroll;
         sequence = state.sequence;
         seen     = true;
+    }
+    if (forget_mouse) {
+        // usb_mouse_forget(): count the movement from here, and hide the
+        // buttons that are down now until they are let go
+        forget_mouse = false;
+        x = state.mouse_x, y = state.mouse_y, scroll = state.mouse_scroll;
+        sequence     = state.sequence;
+        held         = 0;
+        m->buttons   = 0;
+        hidden       = state.mouse.buttons.val & 0x07;
+        state.mouse_pressed = state.mouse_released = 0;
     }
     if (state.sequence != sequence || (state.mouse_pressed | state.mouse_released) != 0) {
         sequence = state.sequence;
@@ -155,5 +192,8 @@ bool usb_mouse_poll(usb_mouse_t* m) {
         m->buttons = (state.mouse.buttons.val | state.mouse_pressed) & 0x07;
         held       = state.mouse.buttons.val & 0x07;
     }
+    hidden     &= state.mouse.buttons.val;
+    m->buttons &= (uint8_t)~hidden;
+    held       &= (uint8_t)~hidden;
     return true;
 }

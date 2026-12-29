@@ -18,7 +18,7 @@ idf_component_register(
 		${main_priv_inc}
 	PRIV_REQUIRES
 		badge-bsp
-		pax-gfx
+		dosmenu
 		${main_dosbox}
 		t386_loader
 		tpk_sdlog

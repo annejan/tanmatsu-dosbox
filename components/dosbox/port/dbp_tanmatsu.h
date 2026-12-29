@@ -10,12 +10,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
+#include "dosdirs.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/// Where the games are: one folder or .zip per game in here.
-#define DBP_GAMES_DIR "/sd/dosbox"
+/// Where the games are: one folder or .zip per game in here (dosdirs.h: a
+/// test build has a folder of its own).
+#define DBP_GAMES_DIR DOS_GAMES_DIR
 /// DOSBox Pure's save folder (what a game writes goes to <name>.pure.zip here).
 #define DBP_SAVE_DIR DBP_GAMES_DIR "/.saves"
 /// DOSBox Pure's system folder.

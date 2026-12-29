@@ -44,11 +44,18 @@ EXT_RAM_BSS_ATTR __attribute__((aligned(128))) uint8_t t386_plugin_area[T386_PLU
 // Where the plugin is looked for, first match wins: next to an app that
 // the app repository installed (SD card or internal flash), then the folder
 // that "make install-plugin" fills.
+#ifdef DOSBOX_TEST
+// A test build: its own folder only (dosdirs.h)
+static const char* const s_plugin_paths[] = {
+    "/sd/dosbox-test/.app/t386.plg",
+};
+#else
 static const char* const s_plugin_paths[] = {
     "/sd/apps/com.annejan.dosbox/t386.plg",
     "/int/apps/com.annejan.dosbox/t386.plg",
     "/sd/dosbox/t386/t386.plg",
 };
+#endif
 
 // The whole SHA-256 of the app's ELF file. Not esp_app_get_elf_sha256():
 // that gives only the first CONFIG_APP_RETRIEVE_LEN_ELF_SHA digits.

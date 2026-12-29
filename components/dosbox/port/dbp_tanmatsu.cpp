@@ -10,6 +10,13 @@
 // and the picture (video_cb) while that next frame runs. The sound goes into
 // tpk_audio_ring, which waits while it is full: the codec's clock paces the
 // whole emulation. Nothing here waits on a timer.
+//
+// The app's menu (run_menu()) opens between two frames: retro_run is not
+// called while it shows, so the emulation thread ends the frame it is in and
+// waits, and DOS stands still. DOS makes its time from emulated cycles, and
+// the core takes the time its thread waited out of its speed measurement,
+// so the game goes on as if nothing happened (hosttest: the same frames and
+// sound after 180 s). The sound ring runs empty and holds its last sample.
 
 #include <atomic>
 #include <errno.h>
@@ -31,6 +38,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "gamemenu.h"
+#include "pages.h"
+#include "testplay.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "libretro.h"
@@ -39,6 +49,7 @@
 #include "tpk_audio_ring.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
+#include "tpk_panel_refresh.h"
 #include "tpk_profiler.h"
 #include "../patch/dbp_raw8.h"
 #include "tpk_sdlog.h"
@@ -68,8 +79,8 @@ static const char TAG[] = "dbp";
 #define UNLOAD_STOP_MS 5000
 #define UNLOAD_SAVE_MS 120000
 
-// How long the frontend may take to notice the power button before the
-// input task leaves without it (the emulation hangs).
+// How long the frontend may take to notice the power button (the menu, or
+// the way out) before the input task leaves without it: the emulation hangs.
 #define LEAVE_WATCHDOG_US (15 * 1000 * 1000)
 
 // The core's CPU speed, for the heartbeat (include/cpu.h:59; Bit32s is
@@ -99,7 +110,7 @@ void dbp_request_leave(void) {
     leave_asked_us = esp_timer_get_time();
     int expected   = 0;
     if (leave_state.compare_exchange_strong(expected, 1)) {
-        ESP_LOGI(TAG, "Power button: leaving");
+        ESP_LOGI(TAG, "Leaving asked");
     }
 }
 
@@ -117,11 +128,13 @@ void dbp_tanmatsu_option(const char* key, const char* value) {
     dbp_option_override(key, value);
 }
 
-static int start_volume = -1;  // -1: tpk_audio's default
-
 void dbp_tanmatsu_volume(int percent) {
-    start_volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    pages_volume_set(percent);
 }
+
+// Where the way out ends: the list of games (the app starts again), or the
+// launcher.
+static bool leave_to_launcher = false;
 
 [[noreturn]] static void restart_to_launcher(void) {
     usb_mouse_stop();
@@ -137,9 +150,11 @@ void dbp_tanmatsu_volume(int percent) {
 // a human (dbp_tanmatsu_auto_leave()) goes to the launcher, where BadgeLink
 // is.
 [[noreturn]] static void restart_to_list(void) {
-    if (auto_leave_s != 0) {
+    if (auto_leave_s != 0 || leave_to_launcher) {
+        testplay_leaving(false);
         restart_to_launcher();
     }
+    testplay_leaving(true);
     usb_mouse_stop();
     esp_restart();
 }
@@ -162,6 +177,15 @@ void dbp_tanmatsu_volume(int percent) {
 }
 
 void dbp_leave_watchdog(void) {
+    // The menu was asked for and the frontend does not open it: it is stuck
+    // in retro_run, as when it does not answer the way out.
+    if (leave_state.load() == 0 && dbp_input_menu_waits_us() >= LEAVE_WATCHDOG_US) {
+        int expected = 0;
+        if (leave_state.compare_exchange_strong(expected, 3)) {
+            leave_without_core();
+        }
+        return;
+    }
     if (leave_state.load() != 1 || esp_timer_get_time() - leave_asked_us < LEAVE_WATCHDOG_US) {
         return;
     }
@@ -258,6 +282,7 @@ static void log_step(const char* step, bool flush) {
     // the badge in the middle of it.
     tpk_crashlog_pause(true);
     tpk_sdlog_flush();
+    pages_volume_save();
 #if DBP_PROFILE && !defined(DOSBOX_RELEASE)
     // Before the unload: that ends the thread the profiler reads.
     log_step("writing the profile", true);
@@ -482,13 +507,86 @@ static bool load_core(void) {
     return true;
 }
 
+// The game's name for the menu's title: the last part of the content's
+// path, or what runs without one.
+static const char* game_name(void) {
+    if (content == NULL) {
+        return "DOS prompt";
+    }
+    const char* slash = strrchr(content, '/');
+    return slash != NULL && slash[1] != '\0' ? slash + 1 : content;
+}
+
+// The app's menu, between two frames. DOS stands still for as long as it
+// shows: see the top of this file.
+static void run_menu(void) {
+    const int64_t  opened   = esp_timer_get_time();
+    const uint32_t frame_at = frames_run;
+    dbp_input_menu_begin();
+    tpk_crashlog_pause(true);  // the menu waits for the player: that is no stall
+    const gamemenu_host_t host = {
+        .game        = game_name(),
+        .dosbox_menu = true,
+        .volume      = pages_volume,
+    };
+    testplay_in_menu(true);
+    const gamemenu_did_t did = gamemenu_run(&host);
+    ESP_LOGI(TAG, "Menu: %d after %.1f s, at frame %u", (int)did, (esp_timer_get_time() - opened) / 1e6,
+             (unsigned)frame_at);
+    if (did == GAMEMENU_OTHER || did == GAMEMENU_LEAVE) {
+        // Stopping DOS and writing what the game saved takes a moment
+        gamemenu_busy(host.game, "Closing the game...");
+        leave_to_launcher = did == GAMEMENU_LEAVE;
+        int expected      = 0;
+        leave_state.compare_exchange_strong(expected, 2);
+        leave();
+    }
+    dbp_video_menu_closed();
+    dbp_input_menu_end(did == GAMEMENU_DOSBOX_MENU);
+    testplay_in_menu(false);
+    tpk_crashlog_pause(false);
+    tpk_crashlog_progress();
+}
+
+#ifdef DOSBOX_TEST
+// A line for the test's record, when its script asks: the counters since
+// the line before.
+static void test_stats(void) {
+    static int64_t           last_us;
+    static uint32_t          last_frames, last_underruns, last_consumed;
+    static dbp_video_stats_t last_video;
+    const int64_t            now = esp_timer_get_time();
+    uint32_t                 underruns = 0, consumed = 0;
+    tpk_audio_ring_stats(&underruns, &consumed);
+    dbp_video_stats_t video;
+    dbp_video_get_stats(&video);
+    tpk_panel_refresh_stats_t refresh;
+    tpk_panel_refresh_stats(&refresh, true);
+    const double secs = last_us != 0 ? (now - last_us) / 1e6 : 0.0;
+    testplay_record("stats dosbox: frame %u, %.2f s, %.1f run/s, %.1f drawn/s, cycles %d, ring %u, underruns %u, "
+                    "sound %.0f frames/s (codec %u Hz), refreshes %u, late %u, longest gap %u us, PSRAM free %u, "
+                    "internal %u",
+                    (unsigned)frames_run, secs, secs > 0 ? (frames_run - last_frames) / secs : 0.0,
+                    secs > 0 ? (video.drawn - last_video.drawn) / secs : 0.0, (int)CPU_CycleMax,
+                    (unsigned)tpk_audio_ring_level(), (unsigned)(underruns - last_underruns),
+                    secs > 0 ? (consumed - last_consumed) / secs : 0.0, (unsigned)codec_rate,
+                    (unsigned)refresh.refreshes, (unsigned)refresh.late, (unsigned)refresh.longest_us,
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    last_us        = now;
+    last_frames    = frames_run;
+    last_underruns = underruns;
+    last_consumed  = consumed;
+    last_video     = video;
+}
+#endif
+
 static void frontend_task(void* arg) {
     (void)arg;
 
-    // The sound first: measuring the codec's real rate takes 1.2 s.
-    if (start_volume >= 0) {
-        tpk_audio_set_volume(start_volume);  // kept, and set again at start
-    }
+    // The sound first: measuring the codec's real rate takes 1.2 s. (The
+    // volume is set already, pages_volume_load(): tpk_audio keeps it and
+    // sets it again at its start.)
     sound_ok = tpk_audio_ring_start() == ESP_OK;
     if (sound_ok) {
         codec_rate = tpk_audio_ring_measure_rate();
@@ -543,6 +641,25 @@ static void frontend_task(void* arg) {
                 leave();
             }
         }
+        if (dbp_input_menu_wanted() && leave_state.load() == 0) {
+            run_menu();
+#ifndef DOSBOX_RELEASE
+            // The heartbeat's 5 s begin again: the time in the menu is not the game's
+            log_start     = esp_timer_get_time();
+            log_run       = frames_run;
+            log_run_us    = 0;
+            log_wait_us   = dbp_audio_wait_us();
+            log_idle0_rt  = ulTaskGetIdleRunTimeCounterForCore(0);
+            log_idle1_rt  = ulTaskGetIdleRunTimeCounterForCore(1);
+            if (emu_task != NULL) {
+                TaskStatus_t status = {};
+                vTaskGetInfo(emu_task, &status, pdFALSE, eRunning);
+                log_emu_rt = (uint32_t)status.ulRunTimeCounter;
+            }
+            dbp_video_get_stats(&log_video);
+            tpk_audio_ring_stats(&log_underruns, &log_consumed);
+#endif
+        }
 
         if (thread_failed.load()) {
             // A restart from the core's menu could not start its thread: the
@@ -563,6 +680,11 @@ static void frontend_task(void* arg) {
         retro_run();
         const int64_t  took  = esp_timer_get_time() - t0 - (int64_t)(dbp_audio_wait_us() - wait0);
         frames_run++;
+#ifdef DOSBOX_TEST
+        if (testplay_frame(dbp_video_last_by_ppa())) {
+            test_stats();
+        }
+#endif
 #ifndef DOSBOX_RELEASE
         if (auto_leave_s != 0 && frames_run == (uint32_t)(auto_leave_s * core_fps)) {
             ESP_LOGI(TAG, "Auto leave after %u s", (unsigned)auto_leave_s);

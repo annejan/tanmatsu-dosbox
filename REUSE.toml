@@ -9,7 +9,8 @@ version = 1
 # licence the parts in the app binary have. DOSBox Pure is GPL-2.0-or-later:
 # the app uses it under the GPL version 3, as its licence allows. The port
 # kit has its own REUSE.toml; its components in the app are
-# GPL-3.0-or-later, MIT and BSD-2-Clause.
+# GPL-3.0-or-later, MIT and BSD-2-Clause, and the letters of its menu are
+# OFL-1.1 and MIT.
 #
 # Some licences in LICENSES/ are used by submodule files only. The CI runs
 # `reuse --include-submodules lint`, which checks the submodules too.
@@ -36,6 +37,8 @@ SPDX-License-Identifier = "CC0-1.0"
 path = [
     "README.md",
     "tools/t386/README.md",
+    "tools/badgetest/README.md",
+    "tools/badgetest/*.txt",
     "REUSE.toml",
     ".gitmodules",
     ".gitignore",

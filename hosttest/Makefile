@@ -29,7 +29,7 @@ PATCHDIR := $(dir $(PATCH))
 BADGE := EXCLUDE="src/gui/midi.cpp src/hardware/nukedsc55.cpp src/hardware/voodoo.cpp" \
 	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp $(PATCHDIR)../port/dbp_raw8.cpp $(PATCHDIR)../port/dbp_tlb_hot.cpp"
 
-.PHONY: all tree $(BUILDS) test clean
+.PHONY: all tree $(BUILDS) test menutest clean
 
 all: $(BUILDS)
 
@@ -57,6 +57,26 @@ raw8: tree
 
 test: all
 	OUT=$(OUT) ./run_tests.sh
+
+# The app's menu on the PC (menutest.c): the list of games and the menu in a
+# game, every page by the badge's keys, by a gamepad and by a mouse. The
+# pictures go to $(OUT)/menu/shots. The BSP's input header and hid-host come
+# from managed_components, which a badge build fetches ("make build" once).
+KIT     := $(abspath ../port-kit/components)
+MENU    := $(KIT)/tpk_menu
+MC      := $(abspath ../managed_components)
+DOSMENU := $(abspath ../components/dosmenu)
+MENU_FLAGS := -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	-DTPK_MENU_COUNT_PIXELS -DTPK_MENU_CHECK_DRAW \
+	-I $(MENU)/test/stubs -I $(MC)/badgeteam__badge-bsp -I $(MC)/badgeteam__hid-host/include \
+	-I $(KIT)/tpk_badge_hid/include -I $(MENU)/include -I $(MENU)/src -I $(MENU)/test -I $(DOSMENU)/include
+MENU_SRCS := menutest.c $(DOSMENU)/gamemenu.c $(DOSMENU)/gamelist.c \
+	$(MENU)/src/tpk_menu.c $(MENU)/src/tpk_menu_draw.c $(MENU)/src/tpk_menu_font.c
+
+menutest:
+	mkdir -p $(OUT)/menu/shots
+	$(CC) $(MENU_FLAGS) -o $(OUT)/menu/menutest $(MENU_SRCS)
+	$(OUT)/menu/menutest $(OUT)/menu $(OUT)/menu/shots
 
 clean:
 	rm -rf $(OUT)

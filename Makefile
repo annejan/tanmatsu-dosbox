@@ -20,6 +20,16 @@ ifeq ($(RELEASE), 1)
 VARIANT := -release
 VARIANT_SDKCONFIG := ;sdkconfigs/release
 endif
+# TEST=1: a build that plays a script by itself, for a test with nobody at
+# the badge (components/dosmenu/testplay.c). It has its own name in AppFS,
+# its own folder on the card (/sd/dosbox-test) and a silent speaker, so it
+# stands next to the app and touches nothing of the player's.
+TEST ?= 0
+ifeq ($(TEST), 1)
+VARIANT := $(VARIANT)-test
+APP_SLUG := test.dosbox
+APP_TITLE := DOSBox TEST
+endif
 IDF_VERSION ?= v6.0.2
 BUILD ?= build/$(DEVICE)$(VARIANT)
 FAT ?= 0
@@ -51,7 +61,7 @@ else
 $(error "DOSBox runs on the Tanmatsu: DEVICE=tanmatsu")
 endif
 
-IDF_PARAMS := -B $(BUILD) -DDEVICE=$(DEVICE) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" -DSDKCONFIG=$(SDKCONFIG) -DIDF_TARGET=$(IDF_TARGET) -DFAT=$(FAT) -DDOSBOX_RELEASE=$(RELEASE)
+IDF_PARAMS := -B $(BUILD) -DDEVICE=$(DEVICE) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" -DSDKCONFIG=$(SDKCONFIG) -DIDF_TARGET=$(IDF_TARGET) -DFAT=$(FAT) -DDOSBOX_RELEASE=$(RELEASE) -DDOSBOX_TEST=$(TEST)
 
 #####
 

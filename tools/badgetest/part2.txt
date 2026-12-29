@@ -1,0 +1,21 @@
+720
+" Part 2, tiny386: the FreeDOS PC unpacks, boots and starts Wolfenstein 3D. It stands still in the menu for 120 s.
+volume=60
+list? home shot
+down enter
+4s shot
+play?300
+40s shot @enter 20s @enter
+20s shot
+stats 5s stats
+power menu? shot
+120s
+enter play?
+stats 1s stats 2s stats 5s stats 5s stats
+shot sound
+" Options here have no row for DOSBox Pure's menu
+power menu? down enter shot
+left volume? right volume?
+down enter shot esc esc esc play?
+stats 5s stats
+power menu? down*2 enter

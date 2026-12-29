@@ -9,6 +9,11 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 if(DOSBOX_RELEASE)
     idf_build_set_property(COMPILE_DEFINITIONS "DOSBOX_RELEASE" APPEND)
 endif()
+# make build TEST=1: the app plays a script from its own folder on the card
+# (components/dosmenu/testplay.c)
+if(DOSBOX_TEST)
+    idf_build_set_property(COMPILE_DEFINITIONS "DOSBOX_TEST" APPEND)
+endif()
 # T386_ONLY=1 (cmake -DT386_ONLY=1, not passed by the Makefile): a build
 # without DOSBox Pure, only the tiny386 plugin and its loader.
 if(T386_ONLY)

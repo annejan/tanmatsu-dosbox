@@ -26,6 +26,9 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "pages.h"
 #include "tpk_display.h"
 
 static const char TAG[] = "dbp_video";
@@ -48,6 +51,8 @@ static unsigned shown_h   = 0;
 static unsigned source_w  = 0;  // the core's size it came from
 static unsigned source_h  = 0;
 static bool     size_bad  = false;  // tpk_display refused the size: do not draw
+static bool     last_by_ppa = false;  // the PPA wrote the last picture, not the CPU
+static float    shown_aspect = 1.2f;  // the pixel shape that goes with it
 
 static dbp_video_stats_t stats;
 
@@ -77,25 +82,38 @@ static inline uint32_t average4(uint32_t a, uint32_t b, uint32_t c, uint32_t d) 
 }
 
 bool dbp_video_init(void) {
+    // The first picture is the one that the list of games was drawn into
+    // (pages.c, the same size and alignment): the app has no picture of its
+    // own from here on, and its menu borrows one of these three
+    // (dbp_video_menu_picture()).
+    pictures[0] = pages_picture();
     for (int i = 0; i < PICTURES; i++) {
         // Aligned to the L2 cache line (128 B), not tpk_display's 64: the
         // PPA blend writes into them and refuses an output that is not
         // (ppa_check_buffer_alignment(), "out.buffer addr or
         // out.buffer_size not aligned to cache line size", build 4).
-        pictures[i] = (uint16_t*)heap_caps_aligned_calloc(PICTURE_ALIGN, 1, PICTURE_BYTES,
-                                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (pictures[i] == NULL) {
+            pictures[i] = (uint16_t*)heap_caps_aligned_calloc(PICTURE_ALIGN, 1, PICTURE_BYTES,
+                                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
         if (pictures[i] == NULL) {
             ESP_LOGE(TAG, "No memory for picture %d", i);
             return false;
         }
     }
     // Until the first frame says otherwise: mode 13h, 320x200 with pixels
-    // 1.2 times as tall as wide (640x475 on the panel).
-    tpk_display_set_pixel_aspect(1.2f);
-    if (tpk_display_init(320, 200) != ESP_OK) {
-        ESP_LOGE(TAG, "The display did not start");
+    // 1.2 times as tall as wide (640x475 on the panel). The display itself
+    // is the app's (pages_init()).
+    tpk_display_present_wait();
+    // The panel keeps the page that says what starts. The picture itself is
+    // black from here: it is the "last picture" until DOS draws.
+    memset(pictures[0], 0, PICTURE_BYTES);
+    tpk_display_set_pixel_aspect(shown_aspect);
+    if (tpk_display_set_picture_size(320, 200) != ESP_OK) {
+        ESP_LOGE(TAG, "The display did not take the picture's size");
         return false;
     }
+    pages_set_source(dbp_video_menu_picture);
     shown_w  = 320;
     shown_h  = 200;
     source_w = 320;
@@ -130,6 +148,40 @@ static uint16_t* pick_picture(void) {
     return NULL;
 }
 
+// The app's menu draws into a picture that is not the game's last one and
+// that the panel does not hold: with three pictures there is always one
+// soon. The game stands still meanwhile, so nothing else takes them.
+uint16_t* dbp_video_menu_picture(void) {
+    for (int waited = 0; waited < 100; waited++) {
+        for (int k = 1; k < PICTURES; k++) {
+            uint16_t* picture = pictures[(picture_now + k) % PICTURES];
+            if (!tpk_display_picture_busy(picture)) {
+                return picture;
+            }
+        }
+        vTaskDelay(1);
+    }
+    // A second without a free picture: a menu with a torn page is better
+    // than a badge that does not answer the power button
+    ESP_LOGW(TAG, "No free picture for the menu in 1 s");
+    return pictures[(picture_now + 1) % PICTURES];
+}
+
+// The menu closed. It showed its pages with square pixels at the panel's
+// size: back to the game's shape, and to the game's last picture, which DOS
+// may not draw again for a long time (a prompt, a still screen).
+void dbp_video_menu_closed(void) {
+    if (!video_ok) {
+        return;
+    }
+    tpk_display_present_wait();
+    tpk_display_set_pixel_aspect(shown_aspect);
+    size_bad = tpk_display_set_picture_size(shown_w, shown_h) != ESP_OK;
+    if (!size_bad) {
+        tpk_display_present_async(pictures[picture_now]);
+    }
+}
+
 // Tell tpk_display about a new size. The pixel shape comes from the core's
 // size, as on a 4:3 monitor: (w/h)*0.75 (320x200: 1.2; 40-column text,
 // 360x400: 0.675, pixels wider than tall; at least 0.5 against odd sizes). It is
@@ -146,7 +198,8 @@ static void set_size(unsigned out_w, unsigned out_h, unsigned w, unsigned h) {
         aspect = 0.5f;
     }
     tpk_display_set_pixel_aspect(aspect);
-    size_bad = tpk_display_set_picture_size(out_w, out_h) != ESP_OK;
+    size_bad     = tpk_display_set_picture_size(out_w, out_h) != ESP_OK;
+    shown_aspect = aspect;
     shown_w  = out_w;
     shown_h  = out_h;
     source_w = w;
@@ -371,13 +424,19 @@ void dbp_video_refresh(const void* data, unsigned width, unsigned height, size_t
     }
     const int64_t           t0  = esp_timer_get_time();
     const dbp_raw8_frame_t* raw = dbp_raw8_lookup(data);
+    const uint32_t          ppa = stats.ppa;
     if (raw != NULL && raw->width == width && raw->height == height) {
         present8(raw, factor, picture, out_w, out_h);
     } else {
         convert((const uint8_t*)data, pitch, width, height, factor, picture, out_w, out_h);
     }
     stats.draw_us += (uint64_t)(esp_timer_get_time() - t0);
+    last_by_ppa = stats.ppa != ppa;
     tpk_display_present_async(picture);
     stats.drawn++;
     drew_last = true;
+}
+
+bool dbp_video_last_by_ppa(void) {
+    return last_by_ppa;
 }

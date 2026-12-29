@@ -41,6 +41,12 @@ bool usb_mouse_poll(usb_mouse_t* m);
 // One caller only.
 bool usb_pad_poll(usb_pad_t* p);
 
+// The app's menu took the mouse and the gamepad for a while: what the mouse
+// moved meanwhile is forgotten, and a button that is still down from the
+// menu (the click or the press that closed it) stays hidden from the game
+// until it is let go. The next poll of each does it; any task may call this.
+void usb_mouse_forget(void);
+
 #ifdef __cplusplus
 }
 #endif

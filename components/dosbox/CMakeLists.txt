@@ -66,7 +66,7 @@ idf_component_register(
     SRCS ${core_srcs} ${stub_srcs} ${port_srcs}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS ${DBP_UPSTREAM}/libretro-common/include
-    REQUIRES freertos
+    REQUIRES freertos dosmenu
     PRIV_REQUIRES
         badge-bsp
         esp_driver_ppa
