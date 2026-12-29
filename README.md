@@ -24,9 +24,9 @@ supported. `CHANGELOG.md` says what each version changed.
   back to the game, the volume, another game, leave. The badge's keys, a
   USB gamepad or a USB mouse can each do all of it: see "Keys". After 183 s
   in the menu Wolfenstein 3D went on at its 70 frames a second, with the
-  same picture and its music. The menu was played by hand with the power
-  button, and by a script with the badge's keys; a gamepad and a mouse in
-  it were tested on a PC only.
+  same picture and its music. The menu was opened by hand with the power
+  button, a mouse and a gamepad, and played by a script with the badge's
+  keys.
 - A USB mouse works in both engines, tested with Wolfenstein 3D and Doom.
 - A USB gamepad (not yet tested on the badge). In DOSBox Pure it is the
   libretro pad: its pad mapper makes it the DOS joystick or keys, with its
