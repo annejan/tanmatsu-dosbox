@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.1 (revision 6), 2026-12-30
+
+The port kit at version 0.3.1.
+
+- **A short press of a gamepad's button and a click of the mouse are no
+  longer lost in the list of games and in the menu.** A press that began and
+  ended while the app read the folder of games or drew a page was gone
+  before, and one that was still held then did nothing.
+- A gamepad that numbers its twelve buttons in Sony's order, such as a
+  Logitech F310 in its D mode, has the right names for its buttons now, in
+  the menu and in a game. Every other gamepad is read as before.
+- When the app starts with the volume at 0, the speaker's amplifier stays
+  off until the volume goes up: no noise of its own in a silent run.
+- The licence file that goes with the app names the motion sensor's driver
+  bmi270 (Nicolai Electronics and Bosch Sensortec, BSD-3-Clause), which the
+  BSP puts into every app.
+
+Unchanged: the games, the saves, the FreeDOS PC, the menu's rows and keys.
+`t386.plg` belongs with the binary of the same build, as before.
+
 ## 0.4.0 (revision 5), 2026-12-29
 
 A list of games and a menu in a game: the menu of the Mega Drive, Amiga and

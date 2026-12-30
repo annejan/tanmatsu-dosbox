@@ -7,7 +7,7 @@ Bring your own DOS games. This repository and the app have no games.
 
 ## Status
 
-Version 0.4.0. Work in progress, tested on a Tanmatsu. The Konsool is not
+Version 0.4.1. Work in progress, tested on a Tanmatsu. The Konsool is not
 supported. `CHANGELOG.md` says what each version changed.
 
 - DOSBox has no x86 recompiler for the ESP32-P4. The emulated PC runs on
