@@ -36,13 +36,14 @@ void pages_set_engine(bool tiny386);
 // Called 100 times a second while a menu waits for the player
 void pages_set_idle(void (*idle)(void));
 
-// The volume, 0 to 100 in steps of 10. pages_volume(): the player changes
-// it by `step` steps (0: none); returns it. Kept in NVS: pages_volume_load()
-// at the start, pages_volume_save() before the app ends (it writes only
-// what the player changed). pages_volume_set(): for this run only (a run
-// without a human). pages_silent(): the speaker stays silent whatever the
-// setting is; a test build starts that way, and its script player lifts it
-// when nobody plays a script (testplay.c).
+// The volume, 0 to 100, for both engines. pages_volume(): the player changes
+// it by `step` steps of 10 (0: none); returns it. The start is the volume
+// that the player set in this app, kept in NVS, or else the launcher's:
+// pages_volume_load(), called in app_main(). pages_volume_save() before the
+// app ends writes only what the player changed. pages_volume_set(): for this
+// run only (a run without a human). pages_silent(): the speaker stays silent
+// whatever the setting is; a test build starts that way, and its script
+// player lifts it when nobody plays a script (testplay.c).
 int  pages_volume(int step);
 void pages_volume_set(int percent);
 void pages_volume_load(void);

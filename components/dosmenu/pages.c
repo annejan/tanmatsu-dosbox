@@ -169,13 +169,20 @@ void pages_volume_set(int percent) {
 void pages_volume_load(void) {
     nvs_handle_t handle = 0;
     uint8_t      kept   = 0;
-    volume              = tpk_audio_get_volume();
+    bool         own    = false;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
+        // Only a volume that the player set is in there (pages_volume_save()),
+        // in 0.4.0 and 0.4.1 too: the fixed 100 of those was never stored.
         if (nvs_get_u8(handle, NVS_KEY_VOLUME, &kept) == ESP_OK && kept <= 100) {
             volume = kept;
+            own    = true;
         }
         nvs_close(handle);
     }
+    if (!own) {
+        volume = tpk_audio_launcher_volume();
+    }
+    ESP_LOGI(TAG, "Volume %d%%, %s", volume, own ? "set in this app" : "the launcher's");
     volume_apply();
 }
 

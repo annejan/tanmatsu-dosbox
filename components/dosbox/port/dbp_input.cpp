@@ -650,11 +650,9 @@ static void drain_task(void* arg) {
                 continue;
             }
             handle_event(&event);
-#ifndef DOSBOX_RELEASE
             // Only on an event: a call on every poll would hide a stalled
             // emulation from the stall detector.
             tpk_crashlog_progress();
-#endif
         }
         dbp_leave_watchdog();
     }

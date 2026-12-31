@@ -29,7 +29,7 @@ PATCHDIR := $(dir $(PATCH))
 BADGE := EXCLUDE="src/gui/midi.cpp src/hardware/nukedsc55.cpp src/hardware/voodoo.cpp" \
 	EXTRA="$(PATCHDIR)dbp_stub_midi.cpp $(PATCHDIR)dbp_stub_voodoo.cpp $(PATCHDIR)../port/dbp_raw8.cpp $(PATCHDIR)../port/dbp_tlb_hot.cpp"
 
-.PHONY: all tree $(BUILDS) test menutest clean
+.PHONY: all tree $(BUILDS) test menutest volumetest clean
 
 all: $(BUILDS)
 
@@ -77,6 +77,18 @@ menutest:
 	mkdir -p $(OUT)/menu/shots
 	$(CC) $(MENU_FLAGS) -o $(OUT)/menu/menutest $(MENU_SRCS)
 	$(OUT)/menu/menutest $(OUT)/menu $(OUT)/menu/shots
+
+# The volume at the start (volumetest.c): the launcher's, or the one that the
+# player set in the app. The linker drops the rest of pages.c.
+VOLUME_FLAGS := -O1 -g -D_GNU_SOURCE -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+	-Wl,--gc-sections '-Dheap_caps_aligned_calloc(align,n,size,caps)=aligned_alloc(align,(n)*(size))' -I stubs -I $(KIT)/tpk_audio/test/stubs -I $(KIT)/../test/stubs -I $(DOSMENU)/include \
+	-I $(KIT)/tpk_audio/include -I $(KIT)/tpk_display/include -I $(KIT)/tpk_crashlog/include -I $(MENU)/include \
+	-I $(MC)/badgeteam__badge-bsp
+
+volumetest:
+	mkdir -p $(OUT)/menu
+	$(CC) $(VOLUME_FLAGS) -o $(OUT)/menu/volumetest volumetest.c $(DOSMENU)/pages.c $(KIT)/tpk_audio/src/tpk_audio_launcher.c
+	$(OUT)/menu/volumetest
 
 clean:
 	rm -rf $(OUT)

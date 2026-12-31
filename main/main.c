@@ -295,7 +295,7 @@ void app_main(void) {
     }
 
     // The display and the menu: from here on the app can say what is wrong.
-    // The volume is the one the player set last.
+    // The volume is the one the player set last in this app, else the launcher's.
     if (!pages_init()) {
         bsp_device_restart_to_launcher();
         return;
@@ -339,9 +339,9 @@ void app_main(void) {
     ESP_LOGI(TAG, "DOSBox for Tanmatsu %s, built %s %s, ELF %s", app->version, app->date, app->time, elf);
 
     // A crash early in start-up must not take its own report with it: write
-    // the previous one now, and get it onto the card.
-    tpk_crashlog_report();
-    tpk_crashlog_report_stall();
+    // the previous one now, and get it onto the card. The release has no log:
+    // this file is all that a crash or a stall leaves there.
+    tpk_crashlog_report_file(DBP_GAMES_DIR "/crash.txt");
     tpk_sdlog_flush();
     if (crashed || !test_ok) {
         // This run only reports the crash of the previous one: if DOSBox

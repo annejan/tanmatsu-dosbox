@@ -714,8 +714,8 @@ static void frontend_task(void* arg) {
             max_skip = k - 1;
         }
 
-#ifndef DOSBOX_RELEASE
         tpk_crashlog_progress();
+#ifndef DOSBOX_RELEASE
         if (frames_run == 1) {
             tpk_sdlog_sync();
         }
@@ -813,8 +813,8 @@ void dbp_tanmatsu_run(const char* content_arg, QueueHandle_t input_queue) {
     ESP_LOGI(TAG, "DOSBox Pure: %s", content ? content : "no game, DOS prompt and start menu");
 #ifndef DOSBOX_RELEASE
     heap_caps_register_failed_alloc_callback(alloc_failed);
-    tpk_crashlog_watch();
 #endif
+    tpk_crashlog_watch();
     make_dir(DBP_GAMES_DIR);
     make_dir(DBP_SAVE_DIR);
     make_dir(DBP_SYSTEM_DIR);
