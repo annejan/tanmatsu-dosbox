@@ -4,8 +4,8 @@
 # The tiny386 tree that gets built: the tiny386/ submodule (unchanged),
 # copied into the build folder with tab5-pc's patches applied
 # (tab5-pc/vendor/patches, as its tools/fetch_vendor.sh does) and then this
-# port's own (patches/), and the
-# OPL tables (fmopl.inc) generated as upstream's "make prepare" does.
+# port's own (patches/), and the OPL tables (fmopl.inc) generated as
+# upstream's "make prepare" does.
 function(t386_prepare_tree upstream patches tree)
     set(stamp ${tree}/.t386_prepared)
     file(GLOB patch_files ${patches}/*.patch)
@@ -14,9 +14,16 @@ function(t386_prepare_tree upstream patches tree)
     file(GLOB own_patches ${CMAKE_CURRENT_LIST_DIR}/patches/*.patch)
     list(SORT own_patches)
     list(APPEND patch_files ${own_patches})
+    # The stamp: the patches' names and, for this port's own, what is in them
+    set(state "${patch_files}")
+    foreach(p ${own_patches})
+        file(SHA256 ${p} sum)
+        string(APPEND state " ${sum}")
+    endforeach()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${own_patches})
+    string(SHA256 now "${state}")
     if(EXISTS ${stamp})
         file(READ ${stamp} old)
-        string(SHA256 now "${patch_files}")
         if(old STREQUAL now)
             return()
         endif()
@@ -46,6 +53,5 @@ function(t386_prepare_tree upstream patches tree)
         message(FATAL_ERROR "t386: fmoplgen failed")
     endif()
     file(REMOVE ${tree}/fmoplgen)
-    string(SHA256 now "${patch_files}")
     file(WRITE ${stamp} "${now}")
 endfunction()

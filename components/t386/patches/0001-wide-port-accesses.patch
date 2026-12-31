@@ -1,0 +1,97 @@
+A 16-bit port access that has no register of its own is two 8-bit ones, the
+low port first, and a 32-bit one is two 16-bit ones, as on the ISA bus of a PC.
+Before, such a read gave 0xffff or 0xffffffff for ever and such a write was
+lost. A program that waits for the retrace with "in %dx, %ax" from 0x3da hung
+(https://github.com/annejan/nyanmbr).
+
+A port that nothing answers is named once on stderr, for each direction. It
+was a line for each access, hundreds of MB in such a loop.
+
+--- a/pc.c
++++ b/pc.c
+@@ -149,6 +149,19 @@
+ #define pcmalloc_init(ptr, len)
+ #endif
+ 
++/* A port that nothing answers is named once, for each direction: a program can
++   ask one a million times a second. */
++static uint8_t port_named[2][65536 / 8];
++static bool port_first_time(int write, int addr)
++{
++	uint8_t *p = &port_named[write][(addr & 0xffff) >> 3];
++	uint8_t bit = 1 << (addr & 7);
++	if (*p & bit)
++		return false;
++	*p |= bit;
++	return true;
++}
++
+ static u8 pc_io_read(void *o, int addr)
+ {
+ 	PC *pc = o;
+@@ -279,7 +292,8 @@
+ 		emulink_data_read_string(pc->emulink, &val, 1, 1);
+ 		return val;
+ 	default:
+-		//fprintf(stderr, "in 0x%x <= 0x%x\n", addr, 0xff);
++		if (port_first_time(0, addr))
++			fprintf(stderr, "in 0x%x <= 0x%x\n", addr, 0xff);
+ 		return 0xff;
+ 	}
+ }
+@@ -314,8 +328,10 @@
+ 	case 0x220:
+ 		return adlib_read(pc->adlib, addr);
+ 	default:
+-		fprintf(stderr, "inw 0x%x <= 0x%x\n", addr, 0xffff);
+-		return 0xffff;
++		/* An 8-bit device on the ISA bus: two reads of a byte, the low
++		   port first. A 16-bit register has its own case above. */
++		val = pc_io_read(o, addr);
++		return val | pc_io_read(o, addr + 1) << 8;
+ 	}
+ }
+ 
+@@ -345,9 +361,10 @@
+ 		val = emulink_status_read(pc->emulink);
+ 		return val;
+ 	default:
+-		fprintf(stderr, "ind 0x%x <= 0x%x\n", addr, 0xffffffff);
++		/* a 16-bit bus: two reads of a word */
++		val = pc_io_read16(o, addr);
++		return val | (u32) pc_io_read16(o, addr + 2) << 16;
+ 	}
+-	return 0xffffffff;
+ }
+ 
+ static int pc_io_read_string(void *o, int addr, uint8_t *buf, int size, int count)
+@@ -511,7 +528,8 @@
+ 		emulink_data_write_string(pc->emulink, &val, 1, 1);
+ 		return;
+ 	default:
+-		fprintf(stderr, "out 0x%x => 0x%x\n", val, addr);
++		if (port_first_time(1, addr))
++			fprintf(stderr, "out 0x%x => 0x%x\n", val, addr);
+ 		return;
+ 	}
+ }
+@@ -551,7 +569,8 @@
+ 		ne2000_asic_ioport_write(pc->ne2000, addr, val);
+ 		return;
+ 	default:
+-		fprintf(stderr, "outw 0x%x => 0x%x\n", val, addr);
++		pc_io_write(o, addr, val & 0xff);
++		pc_io_write(o, addr + 1, val >> 8);
+ 		return;
+ 	}
+ }
+@@ -582,7 +601,8 @@
+ 		emulink_data_write(pc->emulink, val);
+ 		return;
+ 	default:
+-		fprintf(stderr, "outd 0x%x => 0x%x\n", val, addr);
++		pc_io_write16(o, addr, val & 0xffff);
++		pc_io_write16(o, addr + 2, val >> 16);
+ 		return;
+ 	}
+ }
