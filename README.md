@@ -160,14 +160,17 @@ game. These demos were tried, with the `.img` files from their repositories:
 
 | Demo | From | On a Tanmatsu |
 |---|---|---|
-| `nyan_sound` | [nyanmbr](https://github.com/annejan/nyanmbr) | 18.9 pictures a second; it wants 18.2 |
-| `nyan_nosync` | nyanmbr | 16.4 pictures a second |
-| `culture` | [mbr-demos](https://github.com/annejan/mbr-demos) | 17.1 pictures a second |
-| `lay_of_the_land` | mbr-demos | 7.6 pictures a second |
+| `nyan_sound` | [nyanmbr](https://github.com/annejan/nyanmbr) | 19 pictures a second: full speed |
+| `nyan_nosync` | nyanmbr | 16 pictures a second |
+| `nyan`, `nyan_io` | nyanmbr | 15 pictures a second; up to 0.4.1 they stood still on one |
+| `culture` | [mbr-demos](https://github.com/annejan/mbr-demos) | 17 pictures a second |
+| `lay_of_the_land` | mbr-demos | 8 pictures a second |
+| `meltdown` | mbr-demos | 6 to 14 pictures a second |
+| `magic_eye` | mbr-demos | 4 to 5 pictures a second |
 | `banking_hours` | mbr-demos | 1.4 pictures a second: too slow |
-| `nyan`, `nyan_io` | nyanmbr | One picture that stood still, up to 0.4.1. Repaired in 0.4.2 |
 
-The speeds are from the engine of version 0.4.1.
+The speeds of `nyan_nosync`, `lay_of_the_land` and `banking_hours` were
+measured in version 0.4.1, the others in a test build of 0.4.2.
 
 ## Keys
 
