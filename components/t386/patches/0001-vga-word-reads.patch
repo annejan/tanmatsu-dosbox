@@ -1,0 +1,17 @@
+A 16-bit read of the VGA ports is two 8-bit reads, as on the bus of a PC.
+Before, "in %dx, %ax" from 0x3da gave 0xffff for ever, and a program that
+waits for the retrace that way hung (nyan.mbr).
+
+--- a/pc.c
++++ b/pc.c
+@@ -305,6 +305,10 @@
+ 		return val;
+ 	case 0x220:
+ 		return adlib_read(pc->adlib, addr);
++	/* the VGA has 8 data lines: the bus makes two reads of one */
++	case 0x3b0 ... 0x3df:
++		val = pc_io_read(o, addr);
++		return val | pc_io_read(o, addr + 1) << 8;
+ 	default:
+ 		fprintf(stderr, "inw 0x%x <= 0x%x\n", addr, 0xffff);
+ 		return 0xffff;

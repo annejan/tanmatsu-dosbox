@@ -141,6 +141,12 @@ SPDX-FileCopyrightText = "2024-2025 Chunhui He"
 SPDX-License-Identifier = "BSD-3-Clause"
 
 [[annotations]]
+path = "components/t386/patches/**"
+precedence = "closest"
+SPDX-FileCopyrightText = ["2024-2025 Chunhui He", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
 path = "components/t386/tab5-pc/**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Yejun Yang"

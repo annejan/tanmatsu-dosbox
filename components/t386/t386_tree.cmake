@@ -3,12 +3,17 @@
 #
 # The tiny386 tree that gets built: the tiny386/ submodule (unchanged),
 # copied into the build folder with tab5-pc's patches applied
-# (tab5-pc/vendor/patches, as its tools/fetch_vendor.sh does), and the
+# (tab5-pc/vendor/patches, as its tools/fetch_vendor.sh does) and then this
+# port's own (patches/), and the
 # OPL tables (fmopl.inc) generated as upstream's "make prepare" does.
 function(t386_prepare_tree upstream patches tree)
     set(stamp ${tree}/.t386_prepared)
     file(GLOB patch_files ${patches}/*.patch)
     list(SORT patch_files)
+    # This port's own patches come after them.
+    file(GLOB own_patches ${CMAKE_CURRENT_LIST_DIR}/patches/*.patch)
+    list(SORT own_patches)
+    list(APPEND patch_files ${own_patches})
     if(EXISTS ${stamp})
         file(READ ${stamp} old)
         string(SHA256 now "${patch_files}")
