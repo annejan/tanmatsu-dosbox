@@ -8,11 +8,11 @@ DEVICE ?= tanmatsu
 # Application metadata (see metadata/metadata.json)
 APP_SLUG ?= com.annejan.dosbox
 APP_TITLE ?= DOSBox
-APP_REVISION ?= 6
+APP_REVISION ?= 7
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
 # Build parameters
-# RELEASE=1: no log, stall detector, unattended runs, profiler or screenshots
+# RELEASE=1: no log, unattended runs, profiler or screenshots
 # (sdkconfigs/release and DOSBOX_RELEASE in the code), in a build folder of
 # its own.
 RELEASE ?= 0

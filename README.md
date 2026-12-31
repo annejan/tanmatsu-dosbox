@@ -7,7 +7,7 @@ Bring your own DOS games. This repository and the app have no games.
 
 ## Status
 
-Version 0.4.1. Work in progress, tested on a Tanmatsu. The Konsool is not
+Version 0.4.2. Work in progress, tested on a Tanmatsu. The Konsool is not
 supported. `CHANGELOG.md` says what each version changed.
 
 - DOSBox has no x86 recompiler for the ESP32-P4. The emulated PC runs on
@@ -40,8 +40,8 @@ supported. `CHANGELOG.md` says what each version changed.
 
 Releases: each `v*` tag on GitHub gets the release build,
 `dosbox-tanmatsu.bin`, and `dosbox-tanmatsu-assets.zip`. The badge's app
-repository has version 0.4.0
-([Nicolai-Electronics/app-repository#426](https://github.com/Nicolai-Electronics/app-repository/pull/426)).
+repository has version 0.4.1
+([Nicolai-Electronics/app-repository#450](https://github.com/Nicolai-Electronics/app-repository/pull/450)).
 
 ## What the emulated PC has
 
@@ -88,6 +88,10 @@ Leave a game through the menu (the power button): "Other game" goes back to
 the list of games, "Leave" to the launcher. DOSBox Pure writes the save zip
 first. DOSBox Pure keeps its own files in `/dosbox/.system/`.
 
+After a crash, or after a game in DOSBox Pure stood still for 30 seconds, the
+badge goes back to the launcher and leaves a report in `/dosbox/crash.txt`.
+Send it with a bug report.
+
 Debug builds also write these files in `/dosbox`:
 
 - `log.txt` (and `log-old.txt` from the run before) and `stdout.txt`: the
@@ -123,6 +127,48 @@ boots FreeDOS 1.4 from a disk image.
 The engine is a plugin: it works only with the app binary of the same
 build. The app says so when the plugin is missing or from another build.
 
+### Boot sector demos
+
+A demo that fits in the boot sector of a disk needs no DOS: the PC starts it
+from the disk. Give each demo a folder of its own in `/dosbox`, with the disk
+image (512 bytes or more) as `disk.img` and a `tiny386.ini`:
+
+```
+dosbox/
+  nyan/
+    disk.img       nyan.img of the demo
+    tiny386.ini
+```
+
+The `tiny386.ini`, with the folder's name in the `hda` line:
+
+```
+[pc]
+bios = /sd/apps/com.annejan.dosbox/bios.bin
+vga_bios = /sd/apps/com.annejan.dosbox/vgabios.bin
+hda = /sd/dosbox/nyan/disk.img
+mem_size = 16M
+vga_mem_size = 1M
+fill_cmos = 1
+[cpu]
+gen = 4
+fpu = 1
+```
+
+The list shows the folder with "PC". The power button opens the menu, as in a
+game. These demos were tried, with the `.img` files from their repositories:
+
+| Demo | From | On a Tanmatsu |
+|---|---|---|
+| `nyan_sound` | [nyanmbr](https://github.com/annejan/nyanmbr) | 18.9 pictures a second; it wants 18.2 |
+| `nyan_nosync` | nyanmbr | 16.4 pictures a second |
+| `culture` | [mbr-demos](https://github.com/annejan/mbr-demos) | 17.1 pictures a second |
+| `lay_of_the_land` | mbr-demos | 7.6 pictures a second |
+| `banking_hours` | mbr-demos | 1.4 pictures a second: too slow |
+| `nyan`, `nyan_io` | nyanmbr | One picture that stood still, up to 0.4.1. Repaired in 0.4.2 |
+
+The speeds are from the engine of version 0.4.1.
+
 ## Keys
 
 The list of games and the menu work with the badge's keys, with a USB
@@ -151,9 +197,13 @@ while the menu shows, and goes on where it was.
 | Row | What it does |
 |---|---|
 | Back to the game | The power button does this too, from any page |
-| Options | Volume (kept for the next start), DOSBox menu, Keys |
+| Options | Volume, DOSBox menu, Keys |
 | Other game | Saves, and goes back to the list of games |
 | Leave | Saves, and goes back to the launcher |
+
+The app starts at the volume that you set in the launcher, for the speaker or
+for headphones. When you change the volume in the app, with the volume keys or
+in Options, the app keeps yours for the next start, in both engines.
 
 "DOSBox menu" opens DOSBox Pure's own menu: its on-screen keyboard, the
 gamepad's buttons, a restart of DOS, the core options. Fn + Esc and L3 open
@@ -221,9 +271,8 @@ in a venv in `build/venv`.
 `make install-games` copies each folder to `/sd/dosbox/<folder name>/` and
 each file to `/sd/dosbox/`. Paths with spaces do not work.
 
-The release build has no log, no stall detector, no unattended runs, no
-profiler and no screenshots. A crash in it still goes back to the
-launcher. Do not use esptool or `idf.py flash` on the badge's serial port.
+The release build has no log, no unattended runs, no profiler and no
+screenshots. A crash in it still goes back to the launcher. Do not use esptool or `idf.py flash` on the badge's serial port.
 Apps go on the badge over badgelink.
 
 ## Unattended runs (debug builds only)
@@ -281,7 +330,8 @@ The speaker is silent while a script plays, unless the script says
 - Without a script the build is the app, with sound: a person can try it.
 - A gamepad and a mouse cannot be played this way. `make -C hosttest
   menutest` plays every page of the menu on a PC by the keys, by a gamepad
-  and by a mouse.
+  and by a mouse. `make -C hosttest volumetest` plays starts of the app with
+  the launcher's volume and the player's.
 
 ## Profiler (debug builds only)
 
@@ -374,9 +424,9 @@ uses the "normal" CPU core at a fixed 10000 cycles, not the badge's
 | libretro-common (in DOSBox Pure) | MIT |
 | stb_vorbis (in DOSBox Pure) | MIT or the Unlicense |
 | Port code (`components/dosbox/port`, `components/dosbox/patch`, `main/main.c`, `hosttest/harness*`, `tools`) | GPL-3.0-or-later |
-| The app's menu and its tests (`components/dosmenu`, `hosttest/menutest.c`, `tools/badgetest/check.py`, `tools/check-page-tail.py`) | MIT |
+| The app's menu and its tests (`components/dosmenu`, `hosttest/menutest.c`, `hosttest/volumetest.c`, `tools/badgetest/check.py`, `tools/check-page-tail.py`) | MIT |
 | PPA driver with 8-bit input (`components/esp_driver_ppa`) | Apache-2.0 |
-| tiny386 (`components/t386/tiny386`), in `t386.plg` | BSD-3-Clause |
+| tiny386 (`components/t386/tiny386`, with the patch in `components/t386/patches`), in `t386.plg` | BSD-3-Clause |
 | tab5-pc (`components/t386/tab5-pc`), in `t386.plg` | MIT |
 | SeaBIOS and SeaVGABIOS (`assets/t386/bios.bin`, `vgabios.bin`, from tiny386's release) | LGPL-3.0-only |
 | FreeDOS 1.4 Lite (the packed disk, `hda.img.z`, made by `make assets`) | GPL-2.0-or-later, and other free licences for some of its programs |

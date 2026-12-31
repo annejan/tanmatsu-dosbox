@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.2 (revision 7), 2026-12-31
+
+Boot sector demos in the PC engine, and the launcher's volume.
+
+- **Programs that read the VGA's ports 16 bits at a time no longer hang in the
+  PC engine (tiny386).** The boot sector demos `nyan` and `nyan_io` stood still
+  on one picture: they wait for the screen that way, and got the same answer
+  for ever. A 16-bit access to a device of 8 bits is now two of 8 bits, and one
+  of 32 bits is two of 16, as on the bus of a PC. This counts for reading and
+  writing, and for every such device: the timer, the interrupt controller, the
+  keyboard, the clock, DMA and the Sound Blaster too.
+- **The app starts at the volume that you set in the launcher**, for the
+  speaker or for headphones, in both engines. A volume that you set in the app
+  wins and is kept, also one from 0.4.0 or 0.4.1. Without one those versions
+  always started at the loudest.
+- When a game in DOSBox Pure stands still for 30 seconds, the badge goes back
+  to the launcher. Releases before this one stayed as they were. The PC engine
+  has no such check.
+- After a crash or a standstill there is a report in `/dosbox/crash.txt` on the
+  SD card.
+- The README says how to start a boot sector demo.
+- tanmatsu-port-kit 0.4.0.
+
+Unchanged: the games, the saves, the FreeDOS PC's disk, the menu's rows and
+keys. `t386.plg` belongs with the binary of the same build, as before.
+
 ## 0.4.1 (revision 6), 2026-12-30
 
 The port kit at version 0.3.1.
