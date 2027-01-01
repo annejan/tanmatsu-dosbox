@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3 (revision 8), 2027-01-01
+
+- With a Google Stadia controller each trigger pressed L2 and R2 at once in
+  DOSBox Pure, so a game got the keys of both. Now each presses its own. In
+  tiny386 the triggers do nothing, as before. Other controllers work as before.
+- Built with tanmatsu-port-kit 0.4.3, which has the repair. Still ESP-IDF
+  v6.0.2. In the game itself nothing changed: its files, settings and saved
+  games stay as they are.
+
 ## 0.4.2 (revision 7), 2026-12-31
 
 Boot sector demos in the PC engine, and the launcher's volume.
